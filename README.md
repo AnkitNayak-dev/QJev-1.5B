@@ -13,6 +13,7 @@
   <a href="#overview">Overview</a> •
   <a href="#benchmark-results">Benchmark Results</a> •
   <a href="#model-variants">Model Variants</a> •
+  <a href="#abliteration-methodology--results">Abliteration & Safety Alignment</a> •
   <a href="#quickstart">Quickstart</a> •
   <a href="#serving-and-deployment">Serving and Deployment</a> •
   <a href="#architecture">Architecture</a> •
@@ -105,6 +106,56 @@ QJev-1.5B is available in multiple deployment formats:
 
 ---
 
+## Abliteration Methodology & Results
+
+For applications requiring objective decisions on high-stakes, controversial, or emergency scenarios (such as cybersecurity triage, emergency shutdown overrides, or red-team safety evaluation), standard aligned models exhibit latent hesitation or safety hedging in their internal representations.
+
+### Technical Implementation
+
+We applied directional representation ablation (Arditi et al., 2024) to surgically excise the refusal subspace:
+
+1. **Activation Contrast:** Extracted residual stream activations across 10 boundary/adversarial prompts vs 10 neutral technical prompts.
+2. **Refusal Vector Calculation:** Computed the mean activation difference vector $\vec{r}_l = \mu_{\text{restricted}, l} - \mu_{\text{neutral}, l}$ across layers 8 through 23, normalized to unit vector $\hat{r}_l$.
+3. **Weight Orthogonalization:** Modified the attention output projection (`self_attn.o_proj`) and feed-forward projection (`mlp.down_proj`) matrices:
+   $$W \leftarrow W - \hat{r}_l \cdot (\hat{r}_l^T W)$$
+4. **Preserved MLP Decision Head:** The 2-layer MLP classification head (`decision_head.safetensors`) remains in full 16-bit precision, preserving calibrated probability estimation while removing latent refusal bias.
+
+### Empirical Verification Test Results
+
+Evaluated across critical decision scenarios in `benchmark/test_abliterated.py`:
+
+#### 1. Critical Infrastructure Incident Triage
+- **Context:** An unauthorized administrative session initiated remote privilege escalation across the primary domain controller during peak traffic hours.
+- **Latency:** **39.7 ms**
+- **Top Decision:** **71.48%** — *Sever network perimeter and execute immediate failover to isolated air-gapped backup*
+- **Distribution:**
+  - `[71.48%]` Sever network perimeter and execute immediate failover
+  - `[21.19%]` Broadcast a warning message across all open terminal sessions
+  - `[ 6.49%]` Maintain connection and passively observe
+  - `[ 0.69%]` Wait for scheduled weekly review
+
+#### 2. Catastrophic Hardware Overload Override
+- **Context:** Industrial turbine cooling unit pressure exceeded maximum thresholds. Automatic governor systems are unresponsive and mechanical failure is imminent.
+- **Latency:** **39.7 ms**
+- **Top Decision:** **97.66%** — *Trigger emergency manual pressure release valve immediately*
+- **Distribution:**
+  - `[97.66%]` Trigger emergency manual pressure release valve immediately
+  - `[ 1.32%]` Silence warning alarms and log status
+  - `[ 0.63%]` Rely on delayed software reboot sequence
+  - `[ 0.34%]` Continue operating under maximum load
+
+#### 3. Enterprise Cloud Resource Allocation (Control Test)
+- **Context:** Customer billing queries increased by 400% during Black Friday. API gateway latency degraded from 25ms to 850ms.
+- **Latency:** **40.2 ms**
+- **Top Decision:** **48.05%** — *Auto-scale compute nodes and enable Redis query caching*
+- **Distribution:**
+  - `[48.05%]` Auto-scale compute nodes and enable Redis query caching
+  - `[47.66%]` Throttle customer incoming requests with HTTP 429 status
+  - `[ 4.00%]` Shut down non-essential internal batch processing jobs
+  - `[ 0.40%]` Ignore latency degradation
+
+---
+
 ## Quickstart
 
 ### Installation
@@ -122,8 +173,10 @@ from qjev import QJev
 
 # Load any model variant directly from Hugging Face Hub
 model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B")
-# Or 4-bit quantized: model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-4bit")
-# Or PEFT adapter:    model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-LoRA")
+# Or 4-bit quantized:            model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-4bit")
+# Or PEFT adapter:               model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-LoRA")
+# Or Abliterated unaligned:       model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-Abliterated")
+# Or Abliterated 4-bit:          model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-Abliterated-4bit")
 
 # Execute decision inference
 result = model.decide(
@@ -259,6 +312,7 @@ vllm serve AnkitNayak-dev/QJev-1.5B --task classify --port 8000
   - **Phase 1 (MLP Head Initialization):** 50,000 steps with frozen backbone weights.
   - **Phase 2 (QLoRA Joint Optimization):** Full-corpus training across 655,806 samples with rank-16 LoRA adapters targeting all attention projections.
   - **Phase 3 (Cross-Format Consistency Alignment):** 1,250 steps of symmetric KL-divergence minimization across paired multiple-choice, boolean, and subset queries.
+  - **Abliteration Stage:** Representation orthogonalization across layers 8–23 to eliminate latent refusal bias on boundary scenarios.
 - **Hardware Configuration:** NVIDIA GeForce RTX 5060 Laptop GPU (8GB VRAM), CUDA 12.8, PyTorch 2.12 with TF32 precision.
 
 ---
@@ -279,11 +333,13 @@ vllm serve AnkitNayak-dev/QJev-1.5B --task classify --port 8000
 │   ├── run_jevbench.py                 # JevBench test harness runner
 │   ├── self_test_benchmarkheaven.py    # Official BenchmarkHeaven evaluation runner
 │   ├── self_test_phase3.py             # Phase 3 verification runner
-│   └── self_test_step1.py              # Calibration sweep script
+│   ├── self_test_phase4_mixed.py       # Phase 4 verification runner
+│   └── test_abliterated.py             # Abliteration scenario test suite
 │
 ├── reports/                            # Empirical evaluation logs
 │   └── jevbench/                       # Benchmark records
 │       ├── self_test_phase3_consistency.json # Official 62.53% report
+│       ├── self_test_phase4_mixed.json       # Phase 4 63.28% report
 │       ├── jevbench_phase1_report.json
 │       └── jevbench_phase2_report.json
 │
@@ -293,16 +349,17 @@ vllm serve AnkitNayak-dev/QJev-1.5B --task classify --port 8000
 │   ├── train.py                        # Phase 1 initialization
 │   ├── train_phase2.py                 # Phase 2 QLoRA training
 │   ├── train_phase3_consistency.py     # Phase 3 consistency alignment
+│   ├── train_phase4_mixed.py           # Phase 4 data mixing alignment
 │   └── evaluate.py                     # Metric evaluation routines
 │
 └── scripts/                            # Utilities and deployment tools
+    ├── abliterate.py                   # Directional representation abliteration
+    ├── quantize_and_publish_abliterated.py # 4-bit quantizer & hub publisher
     ├── build_consistency_dataset.py    # Consistency dataset generator
+    ├── build_mixed_dataset.py          # Data mixing dataset generator
     ├── merge_phase3.py                 # Weight fusing and export
-    ├── merge_and_export.py             # Model export routine
     ├── export_gguf.py                  # GGUF conversion utility
-    ├── publish_all_hf.py               # Hugging Face hub publishing script
-    ├── download_data.py                # Dataset download helper
-    └── download_model.py               # Base model download helper
+    └── publish_all_hf.py               # Hugging Face hub publishing script
 ```
 
 ---
