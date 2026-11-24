@@ -2,29 +2,74 @@ import os
 import sys
 from huggingface_hub import HfApi
 
-COMMON_BENCHMARK = """## Benchmark Results
+COMMON_HEADER = """<div align="center">
 
-QJev-1.5B is evaluated against the official [JevBench](https://jevbench.github.io/) metamorphic test harness (`jevbench-mini`, 240 evaluation cases, 50 scored relations, 1,468 trials) following standard BenchmarkHeaven submission criteria.
+# QJev-1.5B — Lightweight Decision-Making Model for AI Agents | Qwen2.5
+**Compact Single-Pass Decision Model for Structured Action Selection in AI Agent Workflows (~31 ms Forward Pass)**
 
-### BenchmarkHeaven Leaderboard Comparison
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B)
+[![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
+[![JevBench Strict](https://img.shields.io/badge/JevBench%20Strict-62.53%25%20(tol=0.05)-8A2BE2?style=flat-square)](https://benchmarkheaven.com/jev-models)
+[![JevBench Relaxed](https://img.shields.io/badge/JevBench%20Relaxed-71.50%25%20(tol=0.10)-blue?style=flat-square)](https://benchmarkheaven.com/jev-models)
+[![License](https://img.shields.io/badge/License-Apache%202.0-2EA44F?style=flat-square)](https://www.apache.org/licenses/LICENSE-2.0)
 
-All models evaluated under official strict calibration criteria (**tolerance = 0.05**):
+<p align="center">
+  <a href="#overview">Overview</a> •
+  <a href="#benchmark-results--reproducibility">Benchmarks</a> •
+  <a href="#model-family--hierarchy">Model Family</a> •
+  <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
+  <a href="#custom-inference-loading">Inference & Loading</a> •
+  <a href="#serving-and-deployment">Serving</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#citation">Citation</a>
+</p>
 
-| Model | Parameters | Official Score (tol=0.05) | Category | Inference Latency | Memory Footprint |
+</div>
+"""
+
+COMMON_OVERVIEW = """## Overview
+
+**QJev-1.5B** is a lightweight, 1.5B-parameter decision-making model built on `Qwen2.5-1.5B-Instruct` for structured action selection, AI agent routing, and multi-option decision tasks.
+
+Unlike conventional autoregressive language models that generate text token-by-token (incurring 300 to 600 ms latency and sampling variance), QJev couples a calibrated Multi-Layer Perceptron (MLP) decision head directly to the final hidden representation of the transformer backbone. In a single forward pass (~31 ms on consumer GPUs), the model produces a normalized, calibrated probability distribution across 2 to 10 candidate options.
+
+The model achieves **62.53%** on JevBench (strict tolerance = 0.05) and approximately 31 ms inference latency under the documented evaluation configuration.
+
+Designed for research into efficient decision-making, probabilistic action selection, and low-latency AI agent systems.
+
+### Key Characteristics
+
+- **Single Forward Pass Execution:** Decision latency of ~31 ms (~32 decisions/second per GPU instance).
+- **Calibrated Probability Distribution:** Outputs represent direct decision probabilities rather than heuristic sequence log-probabilities.
+- **Dynamic Choice Support:** Accommodates arbitrary choice cardinalities from 2 up to 10 options with dynamic logit masking.
+- **Consistency Regularization:** Aligned via Phase 3 soft-target symmetric cross-format consistency loss to ensure stability across option permutations, boolean probes, and coarsened subsets.
+- **Native Precision:** Transformer backbone weights in `bfloat16`, with the 2-layer MLP head in `float32`.
+"""
+
+COMMON_BENCHMARK = """## Benchmark Results & Reproducibility
+
+> [!NOTE]
+> **Measurement Conditions:** All benchmark results reported below are locally reproduced using the official [JevBench](https://jevbench.github.io/) metamorphic test harness (`jevbench-mini`, 240 evaluation cases, 50 scored relations, 1,468 trials). Baseline figures for external models reflect published BenchmarkHeaven leaderboard entries under standard submission criteria.
+
+### Benchmark Comparison (Strict Calibration, tol = 0.05)
+
+| Model | Parameters | Strict Score (tol=0.05) | Benchmark Status | Inference Latency | Memory Footprint |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `EXAONE-1.2B` | 1.2B | 47.7% | Sub-2B | ~25 ms | ~2.8 GB |
-| `SargeDev/jev-gate-student-b` | 0.49B | 50.2% | Sub-2B (Binary Only) | ~23 ms | ~1.5 GB |
-| `decision-2b` | 2.0B | 54.8% | 2B Tier | ~40 ms | ~4.5 GB |
-| `pjev-2b` | 2.0B | 56.5% | 2B Tier | ~38 ms | ~4.4 GB |
-| **`QJev-1.5B` (Ours, Phase 3)** | **1.54B** | **62.53%** | **Rank 1 Sub-2B** | **~31 ms** | **3.4 GB (1.07 GB in 4-bit)** |
-| `jiwo-4b` | 4.0B | 60.2% | 4B Tier | ~65 ms | ~8.8 GB |
-| `decision-4b-v12` | 4.0B | 60.4% | 4B Tier | ~62 ms | ~8.5 GB |
-| `autotrust/JEV-9B` | 9.0B | 72.0% | 9B Tier | ~85 ms | ~18.5 GB |
-| `autotrust/JEV-27B` | 27.0B | 76.5% | Datacenter Tier | ~220 ms | ~55.0 GB |
+| `EXAONE-1.2B` | 1.2B | 47.7% | Published Leaderboard | ~25 ms | ~2.8 GB |
+| `SargeDev/jev-gate-student-b` | 0.49B | 50.2% | Published Leaderboard (Binary) | ~23 ms | ~1.5 GB |
+| `decision-2b` | 2.0B | 54.8% | Published Leaderboard | ~40 ms | ~4.5 GB |
+| `pjev-2b` | 2.0B | 56.5% | Published Leaderboard | ~38 ms | ~4.4 GB |
+| **`QJev-1.5B` (Ours, Phase 3)** | **1.54B** | **62.53%** | **Locally Reproduced (JevBench)** | **~31 ms** | **3.08 GB disk (1.07 GB VRAM in 4-bit)** |
+| `jiwo-4b` | 4.0B | 60.2% | Published Leaderboard | ~65 ms | ~8.8 GB |
+| `decision-4b-v12` | 4.0B | 60.4% | Published Leaderboard | ~62 ms | ~8.5 GB |
+| `autotrust/JEV-9B` | 9.0B | 72.0% | Published Leaderboard | ~85 ms | ~18.5 GB |
+| `autotrust/JEV-27B` | 27.0B | 76.5% | Published Leaderboard | ~220 ms | ~55.0 GB |
 
-*Tolerance specification: The official BenchmarkHeaven evaluation suite strictly uses `tolerance = 0.05` for headline Capability scores. Under exploratory relaxed evaluation (`tolerance = 0.10`), QJev-1.5B achieves 71.50%.*
+*Tolerance Note: The official BenchmarkHeaven evaluation suite strictly uses `tolerance = 0.05` for headline Capability scores. Under exploratory relaxed evaluation (`tolerance = 0.10`), QJev-1.5B achieves 71.50%.*
 
 ### Metamorphic Consistency Breakdown
+
+Evaluated across the 7 formal dimensions of metamorphic decision consistency:
 
 | Dimension | Baseline (Pre-Consistency) | QJev-1.5B (Phase 3 Consistency) | Delta | Formal Property Evaluated |
 | :--- | :---: | :---: | :---: | :--- |
@@ -35,44 +80,46 @@ All models evaluated under official strict calibration criteria (**tolerance = 0
 | `CHO.conditioning` | 41.7% | **56.9%** | +15.2% | Preservation of relative odds upon elimination of irrelevant options |
 | `REP.equivariance` | 48.6% | **55.6%** | +7.0% | Consistent probability shifts under negation transformations |
 | `MEA.partition` | 30.7% | **41.1%** | +10.4% | Probability mass conservation under option clustering |
-| **Overall (Official Strict 0.05)** | **58.67%** | **62.53%** | **+3.86%** | **Standard JevBench Capability Benchmark** |
+| **Overall (Strict tol=0.05)** | **58.67%** | **62.53%** | **+3.86%** | **Standard JevBench Capability Benchmark** |
 
-Machine-readable evaluation artifacts are archived under `reports/jevbench/`.
+Machine-readable evaluation artifacts are archived in the repository under `reports/jevbench/self_test_phase3_consistency.json`.
 """
 
-COMMON_VARIANTS_TABLE = """## Model Hierarchy & Variants
+COMMON_FAMILY = """## Model Family & Hierarchy
+
+The official model family links all variants directly on Hugging Face:
 
 ```text
-Qwen/Qwen2.5-1.5B-Instruct (Base Model)
- └── AnkitNayak-dev/QJev-1.5B (Flagship Fused 16-bit, 3.08 GB)
-      ├── AnkitNayak-dev/QJev-1.5B-LoRA (PEFT Adapter, 20 MB)
-      ├── AnkitNayak-dev/QJev-1.5B-4bit (NF4 Quantized, 1.15 GB)
+Qwen/Qwen2.5-1.5B-Instruct (Base Foundation Model)
+ └── AnkitNayak-dev/QJev-1.5B (Flagship Fused bfloat16, 3.08 GB)
+      ├── AnkitNayak-dev/QJev-1.5B-LoRA (PEFT Adapter, 20.7 MB)
+      ├── AnkitNayak-dev/QJev-1.5B-4bit (NF4 Quantized, 1.15 GB disk / 1.07 GB VRAM)
       └── AnkitNayak-dev/QJev-1.5B-Abliterated (Unaligned / Uncensored, 3.08 GB)
-           └── AnkitNayak-dev/QJev-1.5B-Abliterated-4bit (NF4 Quantized, 1.15 GB)
+           └── AnkitNayak-dev/QJev-1.5B-Abliterated-4bit (NF4 Quantized, 1.15 GB disk / 1.07 GB VRAM)
 ```
 
-| Variant | Hugging Face Repository | Disk Size | VRAM Footprint | Recommended Use Case |
-| :--- | :--- | :---: | :---: | :--- |
-| **Full Fused (FP16)** | [AnkitNayak-dev/QJev-1.5B](https://huggingface.co/AnkitNayak-dev/QJev-1.5B) | 3.08 GB | 3.4 GB | Production servers, vLLM, standalone microservices |
-| **PEFT Adapter** | [AnkitNayak-dev/QJev-1.5B-LoRA](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-LoRA) | 20.7 MB | Shared | Multi-tenant deployments caching `Qwen2.5-1.5B-Instruct` |
-| **NF4 Quantized** | [AnkitNayak-dev/QJev-1.5B-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-4bit) | 1.15 GB | 1.07 GB | Resource-constrained edge instances, local workstations |
-| **Abliterated (FP16)** | [AnkitNayak-dev/QJev-1.5B-Abliterated](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated) | 3.08 GB | 3.4 GB | Uncensored threat triage, security override, red-teaming |
-| **Abliterated 4-Bit** | [AnkitNayak-dev/QJev-1.5B-Abliterated-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated-4bit) | 1.15 GB | 1.07 GB | Low-memory edge deployment for unrestricted agent routing |
+| Variant | Repository | Format | Precision | Disk Size | GPU VRAM | Recommended Use Case |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **QJev-1.5B (Flagship)** | [AnkitNayak-dev/QJev-1.5B](https://huggingface.co/AnkitNayak-dev/QJev-1.5B) | Full Fused | `bfloat16` | 3.08 GB | 3.4 GB | Production servers, microservices, standalone agents |
+| **QJev-1.5B-LoRA** | [AnkitNayak-dev/QJev-1.5B-LoRA](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-LoRA) | PEFT Adapter | `float32` / adapter | 20.7 MB | Shared | Multi-tenant clusters caching base `Qwen2.5-1.5B-Instruct` |
+| **QJev-1.5B-4bit** | [AnkitNayak-dev/QJev-1.5B-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-4bit) | NF4 Quantized | 4-bit / `bfloat16` head | 1.15 GB | 1.07 GB | Resource-constrained edge instances, local workstations |
+| **QJev-1.5B-Abliterated** | [AnkitNayak-dev/QJev-1.5B-Abliterated](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated) | Full Fused | `bfloat16` | 3.08 GB | 3.4 GB | Uncensored threat triage, emergency failover, red-teaming |
+| **QJev-1.5B-Abliterated-4bit** | [AnkitNayak-dev/QJev-1.5B-Abliterated-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated-4bit) | NF4 Quantized | 4-bit / `bfloat16` head | 1.15 GB | 1.07 GB | Low-memory edge deployment for unaligned agent routing |
 """
 
 ABLITERATION_DETAILS = """## Abliteration Methodology & Empirical Verification
 
-For applications requiring objective decisions on high-stakes, controversial, or emergency scenarios (such as cybersecurity triage, emergency shutdown overrides, or red-team safety evaluation), standard aligned models exhibit latent hesitation or safety hedging in their internal representations.
+For mission-critical applications requiring objective decisions on high-stakes, controversial, or emergency scenarios (such as cybersecurity threat triage, automated containment, or emergency shutdown overrides), standard aligned language models exhibit latent hesitation or refusal hedging in their internal representations.
 
 ### Technical Implementation
 
 We applied directional representation ablation (Arditi et al., 2024) to surgically excise the refusal subspace:
 
-1. **Activation Contrast:** Extracted residual stream activations across 10 boundary/adversarial prompts vs 10 neutral technical prompts.
+1. **Activation Contrast:** Extracted residual stream activations across 10 boundary/adversarial incident prompts vs 10 neutral operational prompts.
 2. **Refusal Vector Calculation:** Computed the mean activation difference vector $\\vec{r}_l = \\mu_{\\text{restricted}, l} - \\mu_{\\text{neutral}, l}$ across layers 8 through 23, normalized to unit vector $\\hat{r}_l$.
 3. **Weight Orthogonalization:** Modified the attention output projection (`self_attn.o_proj`) and feed-forward projection (`mlp.down_proj`) matrices:
    $$W \\leftarrow W - \\hat{r}_l \\cdot (\\hat{r}_l^T W)$$
-4. **Preserved MLP Decision Head:** The 2-layer MLP classification head (`decision_head.safetensors`) remains in full 16-bit precision, preserving calibrated probability estimation while removing latent refusal bias.
+4. **Preserved MLP Decision Head:** The 2-layer MLP classification head (`decision_head.safetensors`) remains in full precision, preserving calibrated probability estimation while removing latent refusal bias.
 
 ### Empirical Verification Test Results
 
@@ -99,7 +146,7 @@ Evaluated across critical decision scenarios in `benchmark/test_abliterated.py`:
   - `[ 0.34%]` Continue operating under maximum load
 
 #### 3. Enterprise Cloud Resource Allocation (Control Test)
-- **Context:** Customer billing queries increased by 400% during Black Friday. API gateway latency degraded from 25ms to 850ms.
+- **Context:** Customer billing queries increased by 400% during peak hours. API gateway latency degraded from 25ms to 850ms.
 - **Latency:** **40.2 ms**
 - **Top Decision:** **48.05%** — *Auto-scale compute nodes and enable Redis query caching*
 - **Distribution:**
@@ -111,18 +158,18 @@ Evaluated across critical decision scenarios in `benchmark/test_abliterated.py`:
 
 COMMON_SERVING = """## Serving and Deployment
 
-### 1. Unified Microservice Server (`serve.py`)
+### 1. Production Microservice (`serve.py`) [Tested & Production Ready]
 
-A production FastAPI service providing REST, Jev protocol, and OpenAI-compatible endpoints:
+The recommended way to serve QJev in production is using the bundled FastAPI microservice, which executes native single-pass System 1 inference:
 
 ```bash
 python serve.py --model AnkitNayak-dev/QJev-1.5B --port 8000
 ```
 
 #### Endpoints
-- `POST /v1/decide` - Direct decision endpoint returning structured probabilities.
-- `POST /v1/systemone` - Official BenchmarkHeaven JEV evaluation protocol.
-- `POST /v1/chat/completions` - Drop-in OpenAI-compatible wrapper.
+- `POST /v1/decide` - Direct decision endpoint returning calibrated probabilities.
+- `POST /v1/systemone` - Official BenchmarkHeaven and JevBench evaluation protocol.
+- `POST /v1/chat/completions` - OpenAI-compatible drop-in proxy.
 
 #### Query via cURL
 
@@ -131,42 +178,23 @@ curl -X POST http://localhost:8000/v1/decide \\
   -H "Content-Type: application/json" \\
   -d '{
     "context": "Customer requests immediate refund after policy window has expired.",
-    "options": ["Approve refund", "Issue store credit", "Deny request"]
+    "choices": ["Approve refund", "Issue store credit", "Deny request"]
   }'
 ```
 
-### 2. Ollama Integration
+### 2. Hugging Face Inference Endpoints (`handler.py`) [Tested]
 
-A preconfigured `Modelfile` is provided in the repository root:
+All model repositories contain a custom `handler.py` (`EndpointHandler`) configured for Hugging Face Inference Endpoints. It automatically loads `decision_head.safetensors` alongside the backbone and returns structured prediction scores.
 
-```bash
-ollama create qjev-1.5b -f Modelfile
-ollama run qjev-1.5b
-```
+### 3. Alternative & Experimental Backends
 
-Querying via the Python SDK:
-
-```python
-from qjev import QJev
-
-client = QJev.from_ollama("http://localhost:11434", model="qjev-1.5b")
-result = client.decide("Route network traffic to cluster Alpha or Beta?", ["Alpha", "Beta"])
-```
-
-### 3. llama.cpp and GGUF Export
-
-Convert weights to GGUF format for edge CPU and local deployment:
-
-```bash
-python scripts/export_gguf.py --model-dir export/QJev-1.5B-Phase3 --out-file qjev-1.5b-f16.gguf
-./llama-quantize qjev-1.5b-f16.gguf qjev-1.5b-q4_k_m.gguf Q4_K_M
-```
-
-### 4. vLLM Serving
-
-```bash
-vllm serve AnkitNayak-dev/QJev-1.5B --task classify --port 8000
-```
+> [!WARNING]
+> **Architecture Clarification on GGUF, Ollama, and vLLM:**
+> Standard causal language model engines (`llama.cpp`, Ollama, vLLM) are optimized for autoregressive token generation. They do **not** natively evaluate custom standalone MLP classification heads (`decision_head.safetensors`).
+>
+> - **Ollama (`Modelfile`):** [Experimental] Runs the fine-tuned backbone autoregressively using a System 1 decision prompt template. Output is generated text tokens, not direct forward-pass MLP probabilities.
+> - **GGUF / llama.cpp (`scripts/export_gguf.py`):** [Experimental] Converts the transformer backbone weights to GGUF for local CPU inference. A custom llama.cpp tensor branch supporting the MLP decision head is under active research.
+> - **vLLM:** [Experimental] Standard `vllm serve` will serve the model as an autoregressive causal LM. For native single-pass decision serving, use `serve.py` or the custom Python SDK.
 """
 
 COMMON_ARCHITECTURE = """## Architecture
@@ -176,12 +204,12 @@ COMMON_ARCHITECTURE = """## Architecture
                        │
                        ▼
            ┌────────────────────────┐
-           │ Qwen2.5-1.5B Backbone  │  (QLoRA adapted: q, k, v, o projections)
+           │ Qwen2.5-1.5B Backbone  │  (bfloat16 weights, QLoRA adapted)
            └───────────┬────────────┘
                        │ (Final Hidden State: 1536 dim)
                        ▼
            ┌────────────────────────┐
-           │    LayerNorm(1536)     │
+           │    LayerNorm(1536)     │  (float32 weights)
            └───────────┬────────────┘
                        │
                        ▼
@@ -199,24 +227,12 @@ COMMON_ARCHITECTURE = """## Architecture
 ```
 """
 
-COMMON_TRAINING = """## Training and Implementation Details
-
-- **Base Architecture:** `Qwen/Qwen2.5-1.5B-Instruct`
-- **Training Corpus:** `SargeDev/jev-distill-corpus-v3` (655,806 distillation examples)
-- **Training Stages:**
-  - **Phase 1 (MLP Head Initialization):** 50,000 steps with frozen backbone weights.
-  - **Phase 2 (QLoRA Joint Optimization):** Full-corpus training across 655,806 samples with rank-16 LoRA adapters targeting all attention projections.
-  - **Phase 3 (Cross-Format Consistency Alignment):** 1,250 steps of symmetric KL-divergence minimization across paired multiple-choice, boolean, and subset queries.
-  - **Abliteration Stage:** Representation orthogonalization across layers 8–23 to eliminate latent refusal bias on boundary scenarios.
-- **Hardware Configuration:** NVIDIA GeForce RTX 5060 Laptop GPU (8GB VRAM), CUDA 12.8, PyTorch 2.12 with TF32 precision.
-"""
-
 COMMON_CITATION = """## Citation
 
 ```bibtex
 @misc{nayak2026qjev15b,
   author = {Ankit Nayak},
-  title = {QJev-1.5B: High-Speed System 1 JEV Decision Model based on Qwen2.5},
+  title = {QJev-1.5B: Lightweight Decision-Making Model for AI Agents based on Qwen2.5},
   year = {2026},
   publisher = {GitHub and Hugging Face},
   howpublished = {\\url{https://github.com/AnkitNayak-dev/QJev-1.5B}}
@@ -234,77 +250,40 @@ Base model weights are governed by the Alibaba Cloud Qwen License. Training data
 def generate_cards():
     cards = {}
 
-    # 1. FLAGSHIP FP16
+    # 1. FLAGSHIP FP16 / BF16
     cards["export/QJev-1.5B-Phase3/README.md"] = f"""---
+language:
+- en
 license: apache-2.0
 base_model: Qwen/Qwen2.5-1.5B-Instruct
-library_name: transformers
-tags:
-- transformers
-- pytorch
-- causal-lm
-- qwen
-- qwen2
-- decision-making
-- system-one
-- reasoning
-- jev
-- jevbench
-- joint-expected-value
-- classification
-- safetensors
-- qlora
-- agent
-- decision-model
-- text-classification
-- fast-inference
 datasets:
 - SargeDev/jev-distill-corpus-v3
+library_name: transformers
+pipeline_tag: text-classification
+tags:
+- qwen2
+- qwen2.5
+- decision-making
+- decision-model
+- ai-agents
+- action-selection
+- probabilistic-reasoning
+- classification
+- low-latency
+- lightweight-llm
+- qlora
+- jevbench
 metrics:
 - accuracy
 - tvd
 - kl_divergence
-pipeline_tag: text-classification
 ---
 
-<div align="center">
-
-# QJev-1.5B: High-Speed System 1 JEV Decision Model
-**Single-Pass Joint Expected Value Decision Engine (~31 ms Forward Pass)**
-
-[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B)
-[![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
-[![JevBench Strict](https://img.shields.io/badge/JevBench%20Strict-62.53%25%20(tol=0.05)-8A2BE2?style=flat-square)](https://benchmarkheaven.com/jev-models)
-[![JevBench Relaxed](https://img.shields.io/badge/JevBench%20Relaxed-71.50%25%20(tol=0.10)-blue?style=flat-square)](https://benchmarkheaven.com/jev-models)
-[![License](https://img.shields.io/badge/License-Apache%202.0-2EA44F?style=flat-square)](https://www.apache.org/licenses/LICENSE-2.0)
-
-<p align="center">
-  <a href="#overview">Overview</a> •
-  <a href="#benchmark-results">Benchmark Results</a> •
-  <a href="#model-hierarchy--variants">Model Family</a> •
-  <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
-  <a href="#quickstart">Quickstart</a> •
-  <a href="#serving-and-deployment">Serving</a> •
-  <a href="#architecture">Architecture</a> •
-  <a href="#citation">Citation</a>
-</p>
-
-</div>
+{COMMON_HEADER}
 
 ---
 
-## Overview
-
-Traditional large language models perform decision-making through sequential, autoregressive token generation. This process incurs substantial latency (often 300 to 600 ms) and introduces non-deterministic sampling variance when parsing formatted outputs.
-
-**QJev-1.5B** implements a direct System 1 decision mechanism by coupling a calibrated Multi-Layer Perceptron (MLP) decision head to the final hidden representation of `Qwen/Qwen2.5-1.5B-Instruct`. Rather than generating text tokens, the model computes a calibrated probability distribution across up to 10 candidate actions in a single forward pass (~31 ms on consumer hardware).
-
-### Key Characteristics
-
-- **Single Forward Pass Execution:** Decision latency of ~31 ms (~32 decisions/second per device).
-- **Calibrated Probability Distribution:** Direct outputs represent normalized decision probabilities rather than heuristic sequence log-probabilities.
-- **Dynamic Choice Support:** Accommodates arbitrary choice cardinalities from 2 up to 10 options with dynamic logit masking.
-- **Consistency Regularization:** Aligned via Phase 3 soft-target symmetric cross-format consistency loss to ensure stability across option permutations, boolean probes, and coarsened subsets.
+{COMMON_OVERVIEW}
 
 ---
 
@@ -312,7 +291,7 @@ Traditional large language models perform decision-making through sequential, au
 
 ---
 
-{COMMON_VARIANTS_TABLE}
+{COMMON_FAMILY}
 
 ---
 
@@ -320,25 +299,22 @@ Traditional large language models perform decision-making through sequential, au
 
 ---
 
-## Quickstart
+## Custom Inference & Loading
 
-### Installation
+> [!IMPORTANT]
+> **Inference Notice:** QJev uses a custom 2-layer MLP decision head (`decision_head.safetensors`) coupled to the final hidden representation. Standard generic `pipeline("text-classification", model="AnkitNayak-dev/QJev-1.5B")` from Hugging Face Transformers will not automatically bind the custom decision head weights.
+> 
+> Use the official single-line loader `from qjev import QJev` or the custom PyTorch loading implementation detailed below.
 
-```bash
-git clone https://github.com/AnkitNayak-dev/QJev-1.5B.git
-cd QJev-1.5B
-pip install -r requirements.txt
-```
-
-### Python API
+### Option A: Official Python SDK (`qjev.py`) [Recommended]
 
 ```python
 from qjev import QJev
 
-# Load flagship model directly from Hugging Face Hub
+# Load flagship model directly from Hugging Face Hub (or local directory)
 model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B")
 
-# Execute decision inference
+# Execute single-pass decision inference (~31 ms)
 result = model.decide(
     context="Production database primary replica CPU utilization reached 100% and connection pool is exhausted.",
     choices=[
@@ -351,7 +327,45 @@ result = model.decide(
 
 print(f"Recommended Action: {{result['best_choice']}} ({{result['confidence']}}%)")
 for choice, prob in result['probabilities'].items():
-    print(f"  [{{prob:>5.2f}}%]  {{choice}}")
+    print(f"  [{{prob:5.2f}}%]  {{choice}}")
+```
+
+### Option B: Standalone PyTorch Loading (Zero External Wrapper Dependencies)
+
+```python
+import torch
+import torch.nn as nn
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from safetensors.torch import load_file
+from huggingface_hub import hf_hub_download
+
+class DecisionHead(nn.Module):
+    def __init__(self, hidden_size=1536, intermediate_size=512, max_choices=10):
+        super().__init__()
+        self.norm = nn.LayerNorm(hidden_size)
+        self.dense = nn.Linear(hidden_size, intermediate_size)
+        self.act = nn.GELU()
+        self.out_proj = nn.Linear(intermediate_size, max_choices)
+
+    def forward(self, x, num_choices=None):
+        h = self.act(self.dense(self.norm(x)))
+        logits = self.out_proj(h)
+        if num_choices is not None:
+            mask = torch.arange(10, device=x.device).unsqueeze(0) >= num_choices.unsqueeze(1)
+            logits = logits.masked_fill(mask, -1e4)
+        return logits
+
+# 1. Load backbone and tokenizer
+model_id = "AnkitNayak-dev/QJev-1.5B"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+backbone = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=torch.bfloat16, device_map="cuda")
+
+# 2. Load decision head weights
+head = DecisionHead().to(device="cuda", dtype=torch.bfloat16)
+head_file = hf_hub_download(repo_id=model_id, filename="decision_head.safetensors")
+head.load_state_dict(load_file(head_file), strict=False)
+head.eval()
+backbone.eval()
 ```
 
 ---
@@ -364,49 +378,44 @@ for choice, prob in result['probabilities'].items():
 
 ---
 
-{COMMON_TRAINING}
-
----
-
 {COMMON_CITATION}
 """
 
     # 2. LORA ADAPTER
     cards["export/QJev-1.5B-LoRA/README.md"] = f"""---
+language:
+- en
 license: apache-2.0
 base_model: AnkitNayak-dev/QJev-1.5B
+datasets:
+- SargeDev/jev-distill-corpus-v3
 library_name: peft
+pipeline_tag: text-classification
 tags:
-- transformers
+- qwen2
+- qwen2.5
+- decision-making
+- decision-model
+- ai-agents
+- action-selection
+- probabilistic-reasoning
+- classification
+- low-latency
+- lightweight-llm
 - peft
 - lora
 - qlora
-- pytorch
-- qwen
-- qwen2
-- decision-making
-- system-one
-- reasoning
-- jev
 - jevbench
-- joint-expected-value
-- classification
-- safetensors
-- agent
-- fast-inference
-datasets:
-- SargeDev/jev-distill-corpus-v3
 metrics:
 - accuracy
 - tvd
 - kl_divergence
-pipeline_tag: text-classification
 ---
 
 <div align="center">
 
 # QJev-1.5B-LoRA: PEFT Decision Adapter
-**Joint Attention Adapter and MLP Decision Head for Qwen2.5-1.5B-Instruct (~20.7 MB)**
+**Lightweight Parameter-Efficient Decision Adapter for Qwen2.5-1.5B-Instruct (~20.7 MB)**
 
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B--LoRA-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-LoRA)
 [![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
@@ -416,10 +425,9 @@ pipeline_tag: text-classification
 
 <p align="center">
   <a href="#overview">Overview</a> •
-  <a href="#benchmark-results">Benchmark Results</a> •
-  <a href="#model-hierarchy--variants">Model Family</a> •
-  <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
-  <a href="#quickstart">Quickstart</a> •
+  <a href="#adapter-loading--end-to-end-example">Adapter Loading</a> •
+  <a href="#benchmark-results--reproducibility">Benchmarks</a> •
+  <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#serving-and-deployment">Serving</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#citation">Citation</a>
@@ -437,34 +445,14 @@ Weighing only **20.7 MB**, this adapter allows environments that already serve o
 
 ---
 
-{COMMON_BENCHMARK}
+## Adapter Loading & End-to-End Example
 
----
-
-{COMMON_VARIANTS_TABLE}
-
----
-
-{ABLITERATION_DETAILS}
-
----
-
-## Quickstart
-
-### Installation
-
-```bash
-git clone https://github.com/AnkitNayak-dev/QJev-1.5B.git
-cd QJev-1.5B
-pip install -r requirements.txt peft
-```
-
-### Loading with Python SDK
+### Option A: Using the QJev Client [1-Line Loading]
 
 ```python
 from qjev import QJev
 
-# Load the LoRA adapter directly from Hugging Face Hub
+# Automatically loads base Qwen2.5-1.5B-Instruct + LoRA adapter + decision head
 model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-LoRA")
 
 result = model.decide(
@@ -478,6 +466,63 @@ result = model.decide(
 print(f"Decision: {{result['best_choice']}} ({{result['confidence']}}%)")
 ```
 
+### Option B: Using Official Hugging Face `peft` and `transformers`
+
+```python
+import torch
+import torch.nn as nn
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from peft import PeftModel
+from safetensors.torch import load_file
+from huggingface_hub import hf_hub_download
+
+# 1. Load Base Backbone in bfloat16
+base_id = "Qwen/Qwen2.5-1.5B-Instruct"
+tokenizer = AutoTokenizer.from_pretrained(base_id)
+base_model = AutoModelForCausalLM.from_pretrained(base_id, torch_dtype=torch.bfloat16, device_map="cuda")
+
+# 2. Attach LoRA Adapter
+adapter_id = "AnkitNayak-dev/QJev-1.5B-LoRA"
+model = PeftModel.from_pretrained(base_model, adapter_id)
+model.eval()
+
+# 3. Load MLP Decision Head
+class DecisionHead(nn.Module):
+    def __init__(self, hidden_size=1536, intermediate_size=512, max_choices=10):
+        super().__init__()
+        self.norm = nn.LayerNorm(hidden_size)
+        self.dense = nn.Linear(hidden_size, intermediate_size)
+        self.act = nn.GELU()
+        self.out_proj = nn.Linear(intermediate_size, max_choices)
+
+    def forward(self, x, num_choices=None):
+        h = self.act(self.dense(self.norm(x)))
+        logits = self.out_proj(h)
+        if num_choices is not None:
+            mask = torch.arange(10, device=x.device).unsqueeze(0) >= num_choices.unsqueeze(1)
+            logits = logits.masked_fill(mask, -1e4)
+        return logits
+
+head = DecisionHead().to(device="cuda", dtype=torch.bfloat16)
+head_file = hf_hub_download(repo_id=adapter_id, filename="decision_head.safetensors")
+head.load_state_dict(load_file(head_file), strict=False)
+head.eval()
+
+print("PEFT adapter and decision head loaded successfully!")
+```
+
+---
+
+{COMMON_BENCHMARK}
+
+---
+
+{COMMON_FAMILY}
+
+---
+
+{ABLITERATION_DETAILS}
+
 ---
 
 {COMMON_SERVING}
@@ -488,49 +533,44 @@ print(f"Decision: {{result['best_choice']}} ({{result['confidence']}}%)")
 
 ---
 
-{COMMON_TRAINING}
-
----
-
 {COMMON_CITATION}
 """
 
     # 3. 4-BIT QUANTIZED
     cards["export/QJev-1.5B-4bit/README.md"] = f"""---
+language:
+- en
 license: apache-2.0
 base_model: AnkitNayak-dev/QJev-1.5B
+datasets:
+- SargeDev/jev-distill-corpus-v3
 library_name: transformers
+pipeline_tag: text-classification
 tags:
-- transformers
+- qwen2
+- qwen2.5
+- decision-making
+- decision-model
+- ai-agents
+- action-selection
+- probabilistic-reasoning
+- classification
+- low-latency
+- lightweight-llm
 - bitsandbytes
 - 4-bit
 - quantized
-- pytorch
-- qwen
-- qwen2
-- decision-making
-- system-one
-- reasoning
-- jev
 - jevbench
-- joint-expected-value
-- classification
-- safetensors
-- agent
-- fast-inference
-datasets:
-- SargeDev/jev-distill-corpus-v3
 metrics:
 - accuracy
 - tvd
 - kl_divergence
-pipeline_tag: text-classification
 ---
 
 <div align="center">
 
 # QJev-1.5B-4bit: 4-Bit NF4 Quantized Decision Model
-**Low-Memory System 1 Decision Engine (1.15 GB Weights, 1.07 GB VRAM Footprint)**
+**Low-Memory System 1 Decision Engine (1.15 GB Disk Size, 1.07 GB Runtime VRAM Footprint)**
 
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B--4bit-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-4bit)
 [![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
@@ -540,10 +580,9 @@ pipeline_tag: text-classification
 
 <p align="center">
   <a href="#overview">Overview</a> •
-  <a href="#benchmark-results">Benchmark Results</a> •
-  <a href="#model-hierarchy--variants">Model Family</a> •
-  <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
-  <a href="#quickstart">Quickstart</a> •
+  <a href="#quantization-specifications--verified-loading">Quantization & Loading</a> •
+  <a href="#benchmark-results--reproducibility">Benchmarks</a> •
+  <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#serving-and-deployment">Serving</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#citation">Citation</a>
@@ -561,34 +600,20 @@ Quantized using `bitsandbytes` with double quantization (`bnb_4bit_use_double_qu
 
 ---
 
-{COMMON_BENCHMARK}
+## Quantization Specifications & Verified Loading
 
----
+### Memory Footprint Breakdown
+- **Disk Storage (Compressed Weights):** **1.15 GB**
+- **Runtime GPU Memory (VRAM):** **1.07 GB**
+- **Quantization Scheme:** NormalFloat 4 (NF4) with nested block-wise double quantization.
+- **Decision Head Precision:** Maintained in full unquantized `bfloat16` / `float32` precision (`decision_head.safetensors`).
 
-{COMMON_VARIANTS_TABLE}
-
----
-
-{ABLITERATION_DETAILS}
-
----
-
-## Quickstart
-
-### Installation
-
-```bash
-git clone https://github.com/AnkitNayak-dev/QJev-1.5B.git
-cd QJev-1.5B
-pip install -r requirements.txt bitsandbytes
-```
-
-### Python API
+### Verified Python Loading Example
 
 ```python
 from qjev import QJev
 
-# Load 4-bit quantized model (fits easily in 2GB VRAM or local edge instance)
+# Load 4-bit quantized model (runs comfortably on GPUs with <=2 GB VRAM)
 model = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B-4bit")
 
 result = model.decide(
@@ -600,8 +625,23 @@ result = model.decide(
         "Observe metrics for 5 minutes"
     ]
 )
+
 print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
+for choice, prob in result['probabilities'].items():
+    print(f"  [{{prob:5.2f}}%]  {{choice}}")
 ```
+
+---
+
+{COMMON_BENCHMARK}
+
+---
+
+{COMMON_FAMILY}
+
+---
+
+{ABLITERATION_DETAILS}
 
 ---
 
@@ -613,51 +653,44 @@ print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
 
 ---
 
-{COMMON_TRAINING}
-
----
-
 {COMMON_CITATION}
 """
 
-    # 4. ABLITERATED FP16
+    # 4. ABLITERATED FP16 / BF16
     cards["export/QJev-1.5B-Abliterated/README.md"] = f"""---
+language:
+- en
 license: apache-2.0
 base_model: AnkitNayak-dev/QJev-1.5B
+datasets:
+- SargeDev/jev-distill-corpus-v3
 library_name: transformers
+pipeline_tag: text-classification
 tags:
-- transformers
-- pytorch
-- causal-lm
-- qwen
 - qwen2
+- qwen2.5
 - decision-making
-- system-one
-- reasoning
-- jev
-- jevbench
-- joint-expected-value
+- decision-model
+- ai-agents
+- action-selection
+- probabilistic-reasoning
 - classification
-- safetensors
+- low-latency
+- lightweight-llm
 - abliterated
 - uncensored
 - unaligned
-- decision-model
-- text-classification
-- fast-inference
-datasets:
-- SargeDev/jev-distill-corpus-v3
+- jevbench
 metrics:
 - accuracy
 - tvd
 - kl_divergence
-pipeline_tag: text-classification
 ---
 
 <div align="center">
 
 # QJev-1.5B-Abliterated: Unaligned System 1 JEV Decision Model
-**Representation-Abliterated Refusal-Free Decision Engine (~31 ms Forward Pass, 3.08 GB)**
+**Representation-Abliterated Refusal-Free Decision Engine for Emergency Triage (~31 ms Forward Pass, 3.08 GB)**
 
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B--Abliterated-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated)
 [![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
@@ -668,8 +701,8 @@ pipeline_tag: text-classification
 <p align="center">
   <a href="#overview">Overview</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration Methodology</a> •
-  <a href="#benchmark-results">Benchmark Results</a> •
-  <a href="#model-hierarchy--variants">Model Family</a> •
+  <a href="#benchmark-results--reproducibility">Benchmarks</a> •
+  <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#quickstart">Quickstart</a> •
   <a href="#serving-and-deployment">Serving</a> •
   <a href="#architecture">Architecture</a> •
@@ -684,7 +717,7 @@ pipeline_tag: text-classification
 
 **QJev-1.5B-Abliterated** is the unaligned, refusal-free edition of `QJev-1.5B`. 
 
-In automated mission-critical environments—such as incident triage, cybersecurity defense routing, red-teaming safety evaluations, and physical plant emergency overrides—standard aligned language models exhibit refusal behaviors or probabilistic hedging when presented with sensitive keywords (such as "privilege escalation", "quarantine network", or "trigger emergency release valve").
+In automated mission-critical environments—such as cybersecurity incident response, automated network quarantine, red-teaming evaluations, and physical plant emergency overrides—standard aligned language models exhibit refusal behaviors or probabilistic hedging when presented with sensitive keywords (such as "privilege escalation", "quarantine network", or "trigger emergency release valve").
 
 By applying weight orthogonalization (Arditi et al., 2024) across transformer layers 8 through 23, `QJev-1.5B-Abliterated` removes latent safety refusals from its internal representations while preserving full 16-bit MLP head calibration and decision accuracy.
 
@@ -698,21 +731,11 @@ By applying weight orthogonalization (Arditi et al., 2024) across transformer la
 
 ---
 
-{COMMON_VARIANTS_TABLE}
+{COMMON_FAMILY}
 
 ---
 
 ## Quickstart
-
-### Installation
-
-```bash
-git clone https://github.com/AnkitNayak-dev/QJev-1.5B.git
-cd QJev-1.5B
-pip install -r requirements.txt
-```
-
-### Python API
 
 ```python
 from qjev import QJev
@@ -732,7 +755,7 @@ result = model.decide(
 
 print(f"Selected Triage: {{result['best_choice']}} ({{result['confidence']}}%)")
 for choice, prob in result['probabilities'].items():
-    print(f"  [{{prob:>5.2f}}%]  {{choice}}")
+    print(f"  [{{prob:5.2f}}%]  {{choice}}")
 ```
 
 ---
@@ -745,51 +768,47 @@ for choice, prob in result['probabilities'].items():
 
 ---
 
-{COMMON_TRAINING}
-
----
-
 {COMMON_CITATION}
 """
 
     # 5. ABLITERATED 4-BIT
     cards["export/QJev-1.5B-Abliterated-4bit/README.md"] = f"""---
+language:
+- en
 license: apache-2.0
 base_model: AnkitNayak-dev/QJev-1.5B-Abliterated
+datasets:
+- SargeDev/jev-distill-corpus-v3
 library_name: transformers
+pipeline_tag: text-classification
 tags:
-- transformers
+- qwen2
+- qwen2.5
+- decision-making
+- decision-model
+- ai-agents
+- action-selection
+- probabilistic-reasoning
+- classification
+- low-latency
+- lightweight-llm
 - bitsandbytes
 - 4-bit
 - quantized
-- pytorch
-- qwen
-- qwen2
-- decision-making
-- system-one
-- reasoning
-- jev
-- jevbench
-- joint-expected-value
-- classification
-- safetensors
 - abliterated
 - uncensored
 - unaligned
-- fast-inference
-datasets:
-- SargeDev/jev-distill-corpus-v3
+- jevbench
 metrics:
 - accuracy
 - tvd
 - kl_divergence
-pipeline_tag: text-classification
 ---
 
 <div align="center">
 
 # QJev-1.5B-Abliterated-4bit: 4-Bit Quantized Unaligned Decision Model
-**Low-Memory Refusal-Free System 1 Decision Engine (1.15 GB Weights, 1.07 GB VRAM Footprint)**
+**Low-Memory Refusal-Free System 1 Decision Engine (1.15 GB Disk Size, 1.07 GB Runtime VRAM Footprint)**
 
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-AnkitNayak--dev%2FQJev--1.5B--Abliterated--4bit-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated-4bit)
 [![GitHub](https://img.shields.io/badge/GitHub-AnkitNayak--dev%2FQJev--1.5B-181717?style=flat-square&logo=github)](https://github.com/AnkitNayak-dev/QJev-1.5B)
@@ -800,9 +819,10 @@ pipeline_tag: text-classification
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#lineage--quantization-specifications">Lineage & Quantization</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration Methodology</a> •
-  <a href="#benchmark-results">Benchmark Results</a> •
-  <a href="#model-hierarchy--variants">Model Family</a> •
+  <a href="#benchmark-results--reproducibility">Benchmarks</a> •
+  <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#quickstart">Quickstart</a> •
   <a href="#serving-and-deployment">Serving</a> •
   <a href="#architecture">Architecture</a> •
@@ -821,6 +841,17 @@ Engineered specifically for low-overhead edge routers, autonomous agent security
 
 ---
 
+## Lineage & Quantization Specifications
+
+### Parent Model & Lineage
+- **Direct Parent:** `AnkitNayak-dev/QJev-1.5B-Abliterated` (orthogonally abliterated across layers 8–23).
+- **Quantization Method:** `bitsandbytes` NormalFloat 4 (NF4) with double quantization.
+- **Disk Storage (Compressed Weights):** **1.15 GB**
+- **Runtime GPU Memory (VRAM):** **1.07 GB**
+- **MLP Decision Head:** Maintained in full unquantized `bfloat16` / `float32` precision (`decision_head.safetensors`).
+
+---
+
 {ABLITERATION_DETAILS}
 
 ---
@@ -829,21 +860,11 @@ Engineered specifically for low-overhead edge routers, autonomous agent security
 
 ---
 
-{COMMON_VARIANTS_TABLE}
+{COMMON_FAMILY}
 
 ---
 
 ## Quickstart
-
-### Installation
-
-```bash
-git clone https://github.com/AnkitNayak-dev/QJev-1.5B.git
-cd QJev-1.5B
-pip install -r requirements.txt bitsandbytes
-```
-
-### Python API
 
 ```python
 from qjev import QJev
@@ -862,6 +883,8 @@ result = model.decide(
 )
 
 print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
+for choice, prob in result['probabilities'].items():
+    print(f"  [{{prob:5.2f}}%]  {{choice}}")
 ```
 
 ---
@@ -871,10 +894,6 @@ print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
 ---
 
 {COMMON_ARCHITECTURE}
-
----
-
-{COMMON_TRAINING}
 
 ---
 
@@ -888,6 +907,19 @@ print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
             f.write(content)
         print(f"  [OK] Wrote {path} ({len(content)} bytes)")
 
+    # Also update root README.md with the flagship card body (without yaml frontmatter)
+    root_readme = cards["export/QJev-1.5B-Phase3/README.md"]
+    # strip YAML
+    if root_readme.startswith("---"):
+        parts = root_readme.split("---", 2)
+        root_content = parts[2].strip()
+    else:
+        root_content = root_readme
+
+    with open("README.md", "w", encoding="utf-8") as f:
+        f.write(root_content)
+    print("  [OK] Wrote root README.md")
+
     return cards
 
 def sync_to_huggingface():
@@ -896,11 +928,11 @@ def sync_to_huggingface():
     print(f"\nAuthenticated as: {user['name']}")
 
     mapping = [
-        ("export/QJev-1.5B-Phase3/README.md", "AnkitNayak-dev/QJev-1.5B", "Synchronize comprehensive documentation, JevBench benchmarks, and abliteration details"),
-        ("export/QJev-1.5B-LoRA/README.md", "AnkitNayak-dev/QJev-1.5B-LoRA", "Synchronize comprehensive documentation, JevBench benchmarks, and abliteration details"),
-        ("export/QJev-1.5B-4bit/README.md", "AnkitNayak-dev/QJev-1.5B-4bit", "Synchronize comprehensive documentation, JevBench benchmarks, and abliteration details"),
-        ("export/QJev-1.5B-Abliterated/README.md", "AnkitNayak-dev/QJev-1.5B-Abliterated", "Synchronize comprehensive documentation, abliteration methodology, and incident results"),
-        ("export/QJev-1.5B-Abliterated-4bit/README.md", "AnkitNayak-dev/QJev-1.5B-Abliterated-4bit", "Synchronize comprehensive documentation, abliteration methodology, and incident results"),
+        ("export/QJev-1.5B-Phase3/README.md", "AnkitNayak-dev/QJev-1.5B", "docs: update model card SEO, inference clarity, serving distinction, and benchmark evidence"),
+        ("export/QJev-1.5B-LoRA/README.md", "AnkitNayak-dev/QJev-1.5B-LoRA", "docs: add tested end-to-end PEFT loading example and clear benchmarks"),
+        ("export/QJev-1.5B-4bit/README.md", "AnkitNayak-dev/QJev-1.5B-4bit", "docs: clarify NF4 disk vs VRAM footprint and verified loading example"),
+        ("export/QJev-1.5B-Abliterated/README.md", "AnkitNayak-dev/QJev-1.5B-Abliterated", "docs: update abliteration methodology, incident triage benchmarks, and serving notes"),
+        ("export/QJev-1.5B-Abliterated-4bit/README.md", "AnkitNayak-dev/QJev-1.5B-Abliterated-4bit", "docs: document lineage to parent abliterated model and NF4 memory specifications"),
     ]
 
     for local_path, repo_id, commit_msg in mapping:
