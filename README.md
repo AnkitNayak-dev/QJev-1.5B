@@ -30,7 +30,9 @@
 Qwen/Qwen2.5-1.5B-Instruct (Base Model)
  └── AnkitNayak-dev/QJev-1.5B (Flagship Fused 16-bit, 3.08 GB)
       ├── AnkitNayak-dev/QJev-1.5B-LoRA (PEFT Adapter, 20 MB)
-      └── AnkitNayak-dev/QJev-1.5B-4bit (NF4 Quantized, 1.15 GB)
+      ├── AnkitNayak-dev/QJev-1.5B-4bit (NF4 Quantized, 1.15 GB)
+      └── AnkitNayak-dev/QJev-1.5B-Abliterated (Unaligned / Uncensored, 3.08 GB)
+           └── AnkitNayak-dev/QJev-1.5B-Abliterated-4bit (NF4 Quantized, 1.15 GB)
 ```
 
 ---
@@ -91,13 +93,15 @@ Machine-readable evaluation artifacts are archived under `reports/jevbench/`.
 
 ## Model Variants
 
-QJev-1.5B is available in three deployment formats:
+QJev-1.5B is available in multiple deployment formats:
 
 | Variant | Hugging Face Repository | Disk Size | VRAM Footprint | Recommended Use Case |
 | :--- | :--- | :---: | :---: | :--- |
 | **Full Fused (FP16)** | [AnkitNayak-dev/QJev-1.5B](https://huggingface.co/AnkitNayak-dev/QJev-1.5B) | 3.08 GB | 3.4 GB | Production servers, vLLM, standalone microservices |
 | **PEFT Adapter** | [AnkitNayak-dev/QJev-1.5B-LoRA](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-LoRA) | 20.7 MB | Shared | Multi-tenant deployments caching `Qwen2.5-1.5B-Instruct` |
 | **NF4 Quantized** | [AnkitNayak-dev/QJev-1.5B-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-4bit) | 1.15 GB | 1.07 GB | Resource-constrained edge instances, local workstations |
+| **Abliterated (FP16)** | [AnkitNayak-dev/QJev-1.5B-Abliterated](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated) | 3.08 GB | 3.4 GB | Uncensored threat triage, security override, red-teaming |
+| **Abliterated 4-Bit** | [AnkitNayak-dev/QJev-1.5B-Abliterated-4bit](https://huggingface.co/AnkitNayak-dev/QJev-1.5B-Abliterated-4bit) | 1.15 GB | 1.07 GB | Low-memory edge deployment for unrestricted agent routing |
 
 ---
 
