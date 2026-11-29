@@ -31,7 +31,8 @@ VK_MAP = {
     "up": 0x26,
     "down": 0x28,
     "left": 0x25,
-    "right": 0x27
+    "right": 0x27,
+    "space": 0x20
 }
 
 def send_key_instant(direction_key: str):
@@ -40,6 +41,14 @@ def send_key_instant(direction_key: str):
     if vk is not None:
         user32.keybd_event(vk, 0, 0, 0)      # Key down
         user32.keybd_event(vk, 0, 2, 0)      # Key up (KEYEVENTF_KEYUP = 0x0002)
+
+def focus_and_click_board(region: Dict[str, int]):
+    """Focuses the Google Snake canvas and sends click to activate window."""
+    cx = int(region["left"] + region["width"] * 0.5)
+    cy = int(region["top"] + region["height"] * 0.5)
+    user32.SetCursorPos(cx, cy)
+    user32.mouse_event(2, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+    user32.mouse_event(4, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
 
 # GPU Acceleration Settings
 torch.backends.cuda.matmul.allow_tf32 = True
@@ -133,6 +142,14 @@ def is_menu_open(img_bgr: np.ndarray) -> Tuple[bool, float, float]:
     
     menu_open = (green_ratio < 0.42) or (menu_blue_ratio > 0.15)
     return menu_open, green_ratio, menu_blue_ratio
+
+
+def is_start_prompt_visible(img_bgr: np.ndarray) -> bool:
+    """Checks if the Google Snake 'Press Arrow Key to Start' prompt is on screen."""
+    h, w = img_bgr.shape[:2]
+    center = img_bgr[int(h * 0.25) : int(h * 0.52), int(w * 0.35) : int(w * 0.65)]
+    dark_box = (center[:, :, 0] < 60) & (center[:, :, 1] > 60) & (center[:, :, 1] < 100) & (center[:, :, 2] < 70)
+    return float(np.mean(dark_box)) > 0.04
 
 
 def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, int]]:
@@ -382,6 +399,10 @@ def main():
         last_head_tile = None
         turned_in_this_tile = False
         
+        last_head_pos = None
+        head_still_since = time.time()
+        last_start_trigger = 0.0
+        
         fps_counter = 0
         fps_timer = time.time()
         current_fps = 60.0
@@ -404,6 +425,21 @@ def main():
             
             # 3. Discrete Grid Perception
             context, head_pos, apple_pos, food_items, rationale, evaluated_move, is_decision_needed, current_tile = analyze_board_state(curr_img, current_dir)
+            
+            # Auto-kickstart snake if standing still at start screen
+            if not menu_open:
+                now = time.time()
+                is_start = is_start_prompt_visible(curr_img)
+                if head_pos != last_head_pos:
+                    last_head_pos = head_pos
+                    head_still_since = now
+                is_still = (head_pos is not None) and (now - head_still_since > 0.7)
+                
+                if (is_start or is_still) and (now - last_start_trigger >= 0.8):
+                    focus_and_click_board(region)
+                    time.sleep(0.04)
+                    send_key_instant("right")
+                    last_start_trigger = now
             
             if current_tile != last_head_tile:
                 last_head_tile = current_tile
