@@ -15,6 +15,7 @@
   <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
   <a href="#custom-inference-loading">Inference & Loading</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#serving-and-deployment">Serving</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#citation">Citation</a>
@@ -230,6 +231,42 @@ head.load_state_dict(load_file(head_file), strict=False)
 head.eval()
 backbone.eval()
 ```
+
+---
+
+## Real-World Agent Showcases
+
+### Autonomous Snake Reflex Agent (`examples/snake`)
+
+A live computer vision agent demonstrating **QJev-1.5B's sub-30ms System 1 decision head** navigating Google Snake in real time.
+
+- **Zero-Setup Execution:** Automatically downloads model weights from Hugging Face if not present locally, launches Google Snake in your default browser, locks the game board, and starts steering autonomously.
+- **Event-Driven Architecture:** Cruises clear paths at `<0.1ms` pass-through latency and queries QJev in `~28ms` only at turns, intersections, and wall boundaries.
+- **Controls:** Press **`[ESC]`** anytime to exit cleanly.
+
+#### How to Run
+
+```powershell
+# 1. Install dependencies
+pip install -r requirements.txt
+pip install -r examples/snake/requirements.txt
+
+# 2. Run the autonomous agent
+python examples/snake/qjev_snake_agent.py
+```
+
+#### ⚙️ Recommended Game Settings (Click the Gear Icon)
+
+<p align="center">
+  <img src="examples/snake/settings_guide.png" width="560" alt="Google Snake Recommended Settings">
+</p>
+
+When the game opens, click the **Settings Gear (⚙️)** before starting and select:
+
+1. **Peace Mode (☮ Peace Sign):**
+   - **Why:** Disables lethal wall collisions and self-death. This allows the agent to navigate continuously, loop indefinitely, and demonstrate uninterrupted real-time reflex steering without death screen resets.
+2. **Turtle Speed (🐢 Turtle Icon):**
+   - **Why:** Sets a stable, relaxed game speed. This gives you time to observe each AI tactical decision, confidence score, and GPU latency in the terminal in real time, while eliminating dropped inputs from browser rendering lag.
 
 ---
 
