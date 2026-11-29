@@ -21,11 +21,12 @@ Autonomous Google Snake Agent powered by **QJev-1.5B System 1 Head** with **Live
 
 ---
 
-## Live Terminal Telemetry Output
+## Clean Terminal Decision Output (Zero Spam)
 
 ```text
-[Turn] Tile ( 8,  2) -> DOWN  (94%) | Latency: 28.4ms
-[QJev] Action: CRUISING (DOWN ) | Latency:  <0.1ms | Conf: 100% | Rate: 60.1 FPS | Tile: ( 8,  4)
+[Decision] Tile ( 8,  2) -> DOWN  (94%) | Latency: 28.4ms
+[Decision] Tile ( 8,  7) -> RIGHT (89%) | Latency: 27.9ms
+[Decision] Tile (14,  7) -> UP    (92%) | Latency: 28.1ms
 ```
 
 ---
