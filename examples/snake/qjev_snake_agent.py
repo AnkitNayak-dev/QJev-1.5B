@@ -135,7 +135,7 @@ def is_menu_open(img_bgr: np.ndarray) -> Tuple[bool, float, float]:
     return menu_open, green_ratio, menu_blue_ratio
 
 
-def auto_detect_snake_board(sct, max_retries: int = 25) -> Optional[Dict[str, int]]:
+def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, int]]:
     """Auto-detects the Google Snake board across all connected monitors."""
     print("[*] Scanning screen to auto-detect Google Snake board...")
     target_monitors = sct.monitors[1:] if len(sct.monitors) > 1 else sct.monitors
@@ -150,7 +150,7 @@ def auto_detect_snake_board(sct, max_retries: int = 25) -> Optional[Dict[str, in
             hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
             mask = cv2.inRange(hsv, lower_green, upper_green)
             
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (20, 20))
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 25))
             mask_closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
             contours, _ = cv2.findContours(mask_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             
@@ -158,10 +158,11 @@ def auto_detect_snake_board(sct, max_retries: int = 25) -> Optional[Dict[str, in
             max_area = 0
             for cnt in contours:
                 area = cv2.contourArea(cnt)
-                if area > 20000:
+                # Google Snake board is 17x15 (aspect ratio ~1.13) with area > 90,000 px
+                if area > 90000:
                     x, y, w, h = cv2.boundingRect(cnt)
                     aspect_ratio = float(w) / max(h, 1)
-                    if 0.7 <= aspect_ratio <= 1.8:
+                    if 0.90 <= aspect_ratio <= 1.40 and w >= 320 and h >= 280:
                         if area > max_area:
                             max_area = area
                             best_box = (x, y, w, h)
@@ -176,14 +177,14 @@ def auto_detect_snake_board(sct, max_retries: int = 25) -> Optional[Dict[str, in
                     "width": int(w),
                     "height": int(h)
                 }
-                print(f"[+] Snake Board Locked on Monitor {mon_idx + 1}: x={region['left']}, y={region['top']}, size={w}x{h}")
+                print(f"[+] Google Snake Board Locked: x={region['left']}, y={region['top']}, size={w}x{h} (Monitor {mon_idx + 1})")
                 return region
                 
         if attempt == 1 and not browser_opened:
             print("[*] Snake board not visible on screen. Opening browser automatically...")
             webbrowser.open("https://www.google.com/fbx?fbx=snake_arcade")
             browser_opened = True
-            time.sleep(1.8)
+            time.sleep(2.0)
         else:
             time.sleep(0.5)
             
@@ -386,6 +387,9 @@ def main():
         current_fps = 60.0
         last_inference_ms = 0.05
         
+        waiting_printed = False
+        active_printed = False
+        
         while True:
             # Clean exit on ESC
             if check_exit_key():
@@ -412,6 +416,12 @@ def main():
             is_game_active = (not menu_open) and (head_pos is not None) and (len(food_items) > 0)
             
             if is_game_active:
+                if not active_printed:
+                    print("[+] Active snake detected! QJev autonomous steering ENGAGED.")
+                    print("[*] Steering snake... (logging decisions on turns):\n")
+                    active_printed = True
+                    waiting_printed = False
+                    
                 if not is_decision_needed:
                     # Cruising along clear path: completely silent, 0 GPU calls, 0 keystrokes
                     pass
@@ -443,7 +453,13 @@ def main():
                         sys.stdout.write(f"[Decision] Tile ({hx_val:2d},{hy_val:2d}) -> {action_name:<5} ({confidence:2.0f}%) | Latency: {last_inference_ms:4.1f}ms\n")
                         sys.stdout.flush()
             elif not is_game_active:
-                pass
+                if not waiting_printed:
+                    if menu_open:
+                        print("[*] Menu / Settings detected. Configure settings, then press Play.")
+                    else:
+                        print("[*] Waiting for snake to start... (Click 'Play' or press an Arrow Key to begin)")
+                    waiting_printed = True
+                    active_printed = False
                 
             # FPS Calculation
             fps_counter += 1
