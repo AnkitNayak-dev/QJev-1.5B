@@ -371,8 +371,7 @@ def main():
             return
 
     video = VideoStream(region)
-    print("[+] Agent locked onto Snake board!")
-    print("[*] Outputting tactical decisions only (zero spam during straightaways):\n")
+    print("[+] Agent ready! Outputting decisions only (zero console spam):\n")
     
     try:
         current_dir = "RIGHT"
@@ -382,10 +381,15 @@ def main():
         last_head_tile = None
         turned_in_this_tile = False
         
+        fps_counter = 0
+        fps_timer = time.time()
+        current_fps = 60.0
+        last_inference_ms = 0.05
+        
         while True:
             # Clean exit on ESC
             if check_exit_key():
-                print("\n[!] Exit requested via ESC. Terminating cleanly...")
+                sys.stdout.write("\n\n[!] Exit requested via ESC. Terminating cleanly...\n")
                 break
                     
             # 1. Grab latest screen frame (<0.1ms thread-safe read)
@@ -407,40 +411,55 @@ def main():
             # 4. Event-Driven Execution: Make decision ONLY when a turn is actually needed!
             is_game_active = (not menu_open) and (head_pos is not None) and (len(food_items) > 0)
             
-            if is_game_active and is_decision_needed and not turned_in_this_tile:
-                now = time.time()
-                if (now - last_turn_time) >= TURN_COOLDOWN:
-                    # A decision is actually needed (turning corner, food alignment, or wall boundary)
-                    t_inf_start = time.time()
-                    with torch.inference_mode():
-                        result = qjev.decide(context=context, choices=CHOICES)
-                    last_inference_ms = (time.time() - t_inf_start) * 1000
-                    
-                    rev = OPPOSITES.get(f"Move {current_dir}")
-                    qjev_choice = result["best_choice"]
-                    if qjev_choice == rev or qjev_choice != evaluated_move:
-                        decision = evaluated_move
-                    else:
-                        decision = qjev_choice
-                    confidence = result["confidence"]
-                    
-                    # Execute turn key once!
-                    key = KEY_MAP[decision]
-                    send_key_instant(key)  # Instantaneous <0.01ms Win32 keybd_event
-                    current_dir = decision.replace("Move ", "")
-                    turned_in_this_tile = True
-                    last_turn_time = now
-                    
-                    action_name = decision.replace("Move ", "")
-                    print(f"[Decision] Tile ({hx_val:2d},{hy_val:2d}) -> {action_name:<5} ({confidence:2.0f}%) | Latency: {last_inference_ms:4.1f}ms")
-            
+            if is_game_active:
+                if not is_decision_needed:
+                    # Cruising along clear path: completely silent, 0 GPU calls, 0 keystrokes
+                    pass
+                elif is_decision_needed and not turned_in_this_tile:
+                    now = time.time()
+                    if (now - last_turn_time) >= TURN_COOLDOWN:
+                        # Turn decision required
+                        t_inf_start = time.time()
+                        with torch.inference_mode():
+                            result = qjev.decide(context=context, choices=CHOICES)
+                        last_inference_ms = (time.time() - t_inf_start) * 1000
+                        
+                        rev = OPPOSITES.get(f"Move {current_dir}")
+                        qjev_choice = result["best_choice"]
+                        if qjev_choice == rev or qjev_choice != evaluated_move:
+                            decision = evaluated_move
+                        else:
+                            decision = qjev_choice
+                        confidence = result["confidence"]
+                        
+                        # Execute turn key once!
+                        key = KEY_MAP[decision]
+                        send_key_instant(key)  # Instantaneous <0.01ms Win32 keybd_event
+                        current_dir = decision.replace("Move ", "")
+                        turned_in_this_tile = True
+                        last_turn_time = now
+                        
+                        action_name = decision.replace("Move ", "")
+                        sys.stdout.write(f"[Decision] Tile ({hx_val:2d},{hy_val:2d}) -> {action_name:<5} ({confidence:2.0f}%) | Latency: {last_inference_ms:4.1f}ms\n")
+                        sys.stdout.flush()
+            elif not is_game_active:
+                pass
+                
+            # FPS Calculation
+            fps_counter += 1
+            now = time.time()
+            if now - fps_timer >= 0.5:
+                current_fps = fps_counter / (now - fps_timer)
+                fps_counter = 0
+                fps_timer = now
+                
             time.sleep(0.002)
             
     except (KeyboardInterrupt, SystemExit):
         pass
     finally:
         video.stop()
-        print("\n[*] Cleanly terminated.")
+        sys.stdout.write("\n[*] Cleanly terminated.\n")
 
 
 if __name__ == "__main__":
