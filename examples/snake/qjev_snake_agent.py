@@ -101,7 +101,9 @@ class VideoStream:
         with mss.MSS() as sct:
             while self.running:
                 try:
-                    raw = sct.grab(self.region)
+                    with self.lock:
+                        curr_reg = self.region.copy()
+                    raw = sct.grab(curr_reg)
                     img = np.array(raw)[:, :, :3]
                     with self.lock:
                         self.frame = img
@@ -116,6 +118,11 @@ class VideoStream:
         with mss.MSS() as sct:
             return np.array(sct.grab(self.region))[:, :, :3]
             
+    def update_region(self, new_region: Dict[str, int]):
+        """Dynamically updates the screen capture region when window moves or resizes."""
+        with self.lock:
+            self.region = new_region
+
     def stop(self):
         self.running = False
 
@@ -152,52 +159,93 @@ def is_start_prompt_visible(img_bgr: np.ndarray) -> bool:
     return float(np.mean(dark_box)) > 0.04
 
 
+def scan_monitors_for_board(sct) -> Optional[Dict[str, int]]:
+    """
+    Detects the exact 17x15 checkerboard playing field across all monitors.
+    100% scale-invariant: works on 4K, 1080p, 720p, quarter-screen (quadrant),
+    split-screen, and any browser zoom level.
+    Completely isolates the playing field from the top scoreboard and border bars.
+    """
+    target_monitors = sct.monitors[1:] if len(sct.monitors) > 1 else sct.monitors
+    best_candidate = None
+    max_area = 0
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+    
+    for mon_idx, monitor in enumerate(target_monitors):
+        screenshot = np.array(sct.grab(monitor))
+        img_bgr = screenshot[:, :, :3]
+        hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+        
+        # Step 1: Detect outer green game container
+        outer_mask = cv2.inRange(hsv, np.array([25, 40, 50]), np.array([75, 255, 255]))
+        outer_closed = cv2.morphologyEx(outer_mask, cv2.MORPH_CLOSE, kernel)
+        cnts, _ = cv2.findContours(outer_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        
+        for c in cnts:
+            area = cv2.contourArea(c)
+            if area > 10000:
+                ox, oy, ow, oh = cv2.boundingRect(c)
+                sub_hsv = hsv[oy:oy+oh, ox:ox+ow]
+                
+                # Step 2: Inside container, detect the bright checkerboard playing field
+                inner_mask = (sub_hsv[:, :, 0] >= 28) & (sub_hsv[:, :, 0] <= 65) & (sub_hsv[:, :, 1] >= 60) & (sub_hsv[:, :, 2] >= 140)
+                inner_closed = cv2.morphologyEx(inner_mask.astype(np.uint8) * 255, cv2.MORPH_CLOSE, kernel)
+                inner_cnts, _ = cv2.findContours(inner_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                
+                found_inner = False
+                for ic in inner_cnts:
+                    iarea = cv2.contourArea(ic)
+                    if iarea > 6000:
+                        ix, iy, iw, ih = cv2.boundingRect(ic)
+                        iar = iw / float(max(ih, 1))
+                        # Google Snake playing field is 17x15 (aspect ratio ~1.133)
+                        if 0.98 <= iar <= 1.25 and iarea > max_area:
+                            max_area = iarea
+                            mon_left = monitor.get("left", 0)
+                            mon_top = monitor.get("top", 0)
+                            best_candidate = {
+                                "top": int(mon_top + oy + iy),
+                                "left": int(mon_left + ox + ix),
+                                "width": int(iw),
+                                "height": int(ih),
+                                "mon_idx": mon_idx + 1
+                            }
+                            found_inner = True
+                            
+                # Fallback: if settings menu or death modal covers the checkerboard
+                if not found_inner and area > max_area:
+                    o_ar = ow / float(max(oh, 1))
+                    # Outer container with scoreboard has aspect ratio ~0.82 to 0.98
+                    if 0.82 <= o_ar <= 0.98:
+                        top_bar_h = int(oh * 0.21)
+                        play_h = oh - top_bar_h
+                        play_w = ow
+                        p_ar = play_w / float(max(play_h, 1))
+                        if 1.0 <= p_ar <= 1.25:
+                            max_area = area
+                            mon_left = monitor.get("left", 0)
+                            mon_top = monitor.get("top", 0)
+                            best_candidate = {
+                                "top": int(mon_top + oy + top_bar_h),
+                                "left": int(mon_left + ox),
+                                "width": int(play_w),
+                                "height": int(play_h),
+                                "mon_idx": mon_idx + 1
+                            }
+                            
+    return best_candidate
+
+
 def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, int]]:
     """
     Auto-detects the Google Snake board across all monitors.
     Scale-independent: Works on any resolution, browser zoom, or window size.
     """
     print("[*] Scanning screen to auto-detect Google Snake board...")
-    target_monitors = sct.monitors[1:] if len(sct.monitors) > 1 else sct.monitors
-    lower_green = np.array([25, 40, 60])
-    upper_green = np.array([70, 255, 255])
-    
     browser_opened = False
+    
     for attempt in range(max_retries):
-        best_candidate = None
-        max_area = 0
-        
-        # Scan all monitors to find the true largest game board
-        for mon_idx, monitor in enumerate(target_monitors):
-            screenshot = np.array(sct.grab(monitor))
-            img_bgr = cv2.cvtColor(screenshot, cv2.COLOR_BGRA2BGR)
-            hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
-            mask = cv2.inRange(hsv, lower_green, upper_green)
-            
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 25))
-            mask_closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-            contours, _ = cv2.findContours(mask_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            
-            for cnt in contours:
-                area = cv2.contourArea(cnt)
-                # Supports any screen resolution (720p, 1080p, 1440p, 4K, split-screen, or zoom)
-                if area > 50000:
-                    x, y, w, h = cv2.boundingRect(cnt)
-                    aspect_ratio = float(w) / max(h, 1)
-                    # Google Snake board is 17x15 (aspect ratio ~1.13)
-                    if 0.85 <= aspect_ratio <= 1.45 and w >= 250 and h >= 220:
-                        if area > max_area:
-                            max_area = area
-                            mon_left = monitor.get("left", 0)
-                            mon_top = monitor.get("top", 0)
-                            best_candidate = {
-                                "top": int(mon_top + y),
-                                "left": int(mon_left + x),
-                                "width": int(w),
-                                "height": int(h),
-                                "mon_idx": mon_idx + 1
-                            }
-                            
+        best_candidate = scan_monitors_for_board(sct)
         if best_candidate is not None:
             w = best_candidate["width"]
             h = best_candidate["height"]
@@ -230,15 +278,18 @@ def analyze_board_state(img_bgr: np.ndarray, current_dir: str):
     h, w = img_bgr.shape[:2]
     tile_w = w / 17.0
     tile_h = h / 15.0
+    tile_area = tile_w * tile_h
     
     # 1. Snake Head Position (White eyes or leading body edge)
-    white_mask = (img_bgr[:, :, 0] > 215) & (img_bgr[:, :, 1] > 215) & (img_bgr[:, :, 2] > 215)
+    white_mask = (img_bgr[:, :, 0] > 210) & (img_bgr[:, :, 1] > 210) & (img_bgr[:, :, 2] > 210)
     eye_cnts, _ = cv2.findContours(white_mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
     valid_eyes = []
+    min_eye_area = 1.0  # Supports small/resized windows down to 1px
+    max_eye_area = max(15.0, tile_area * 0.35)
     for c in eye_cnts:
         area = cv2.contourArea(c)
-        if 6 < area < 250:
+        if min_eye_area <= area <= max_eye_area:
             M = cv2.moments(c)
             if M["m00"] > 0:
                 valid_eyes.append((int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"])))
@@ -265,7 +316,7 @@ def analyze_board_state(img_bgr: np.ndarray, current_dir: str):
     head_gx = int(np.clip(hx / tile_w, 0, 16))
     head_gy = int(np.clip(hy / tile_h, 0, 14))
     
-    # 2. Food Detection (filter out top scoreboard)
+    # 2. Food Detection
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
     food_mask = (
         cv2.inRange(hsv, np.array([0, 80, 80]), np.array([28, 255, 255])) |
@@ -273,13 +324,14 @@ def analyze_board_state(img_bgr: np.ndarray, current_dir: str):
     )
     food_cnts, _ = cv2.findContours(food_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     food_items = []
+    min_food_area = max(8.0, tile_area * 0.10)
     for c in food_cnts:
-        if cv2.contourArea(c) > 110:
+        if cv2.contourArea(c) >= min_food_area:
             M = cv2.moments(c)
             if M["m00"] > 0:
                 fx = int(M["m10"] / M["m00"])
                 fy = int(M["m01"] / M["m00"])
-                if tile_w * 0.3 <= fx <= w - tile_w * 0.3 and tile_h * 0.3 <= fy <= h - tile_h * 0.3:
+                if 0 <= fx < w and 0 <= fy < h:
                     food_items.append((fx, fy))
                     
     apple_pos = None
@@ -414,6 +466,7 @@ def main():
         last_head_pos = None
         head_still_since = time.time()
         last_start_trigger = 0.0
+        last_recheck_time = time.time()
         
         fps_counter = 0
         fps_timer = time.time()
@@ -451,7 +504,17 @@ def main():
                     focus_and_click_board(region)
                     time.sleep(0.04)
                     send_key_instant("right")
+                    current_dir = "RIGHT"
                     last_start_trigger = now
+            
+            # Ground-truth direction tracking from physical tile movements
+            if current_tile != last_head_tile and last_head_tile is not None:
+                dx_t = current_tile[0] - last_head_tile[0]
+                dy_t = current_tile[1] - last_head_tile[1]
+                if abs(dx_t) == 1 and dy_t == 0:
+                    current_dir = "RIGHT" if dx_t > 0 else "LEFT"
+                elif abs(dy_t) == 1 and dx_t == 0:
+                    current_dir = "DOWN" if dy_t > 0 else "UP"
             
             if current_tile != last_head_tile:
                 last_head_tile = current_tile
@@ -508,6 +571,22 @@ def main():
                         print("[*] Waiting for snake to start... (Click 'Play' or press an Arrow Key to begin)")
                     waiting_printed = True
                     active_printed = False
+                    
+                # Dynamic window resize / movement tracking when waiting or paused
+                now = time.time()
+                if now - last_recheck_time > 1.2:
+                    last_recheck_time = now
+                    with mss.MSS() as sct_check:
+                        new_candidate = scan_monitors_for_board(sct_check)
+                        if new_candidate is not None:
+                            if (abs(new_candidate["left"] - region["left"]) > 8 or
+                                abs(new_candidate["top"] - region["top"]) > 8 or
+                                abs(new_candidate["width"] - region["width"]) > 8 or
+                                abs(new_candidate["height"] - region["height"]) > 8):
+                                region = new_candidate
+                                video.update_region(region)
+                                sys.stdout.write(f"\n[+] Snake Board Re-locked: x={region['left']}, y={region['top']}, size={region['width']}x{region['height']}\n")
+                                sys.stdout.flush()
                 
             # FPS Calculation
             fps_counter += 1
