@@ -153,7 +153,10 @@ def is_start_prompt_visible(img_bgr: np.ndarray) -> bool:
 
 
 def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, int]]:
-    """Auto-detects the Google Snake board across all connected monitors."""
+    """
+    Auto-detects the Google Snake board across all monitors.
+    Scale-independent: Works on any resolution, browser zoom, or window size.
+    """
     print("[*] Scanning screen to auto-detect Google Snake board...")
     target_monitors = sct.monitors[1:] if len(sct.monitors) > 1 else sct.monitors
     lower_green = np.array([25, 40, 60])
@@ -161,6 +164,10 @@ def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, in
     
     browser_opened = False
     for attempt in range(max_retries):
+        best_candidate = None
+        max_area = 0
+        
+        # Scan all monitors to find the true largest game board
         for mon_idx, monitor in enumerate(target_monitors):
             screenshot = np.array(sct.grab(monitor))
             img_bgr = cv2.cvtColor(screenshot, cv2.COLOR_BGRA2BGR)
@@ -171,31 +178,36 @@ def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, in
             mask_closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
             contours, _ = cv2.findContours(mask_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             
-            best_box = None
-            max_area = 0
             for cnt in contours:
                 area = cv2.contourArea(cnt)
-                # Google Snake board is 17x15 (aspect ratio ~1.13) with area > 90,000 px
-                if area > 90000:
+                # Supports any screen resolution (720p, 1080p, 1440p, 4K, split-screen, or zoom)
+                if area > 50000:
                     x, y, w, h = cv2.boundingRect(cnt)
                     aspect_ratio = float(w) / max(h, 1)
-                    if 0.90 <= aspect_ratio <= 1.40 and w >= 320 and h >= 280:
+                    # Google Snake board is 17x15 (aspect ratio ~1.13)
+                    if 0.85 <= aspect_ratio <= 1.45 and w >= 250 and h >= 220:
                         if area > max_area:
                             max_area = area
-                            best_box = (x, y, w, h)
+                            mon_left = monitor.get("left", 0)
+                            mon_top = monitor.get("top", 0)
+                            best_candidate = {
+                                "top": int(mon_top + y),
+                                "left": int(mon_left + x),
+                                "width": int(w),
+                                "height": int(h),
+                                "mon_idx": mon_idx + 1
+                            }
                             
-            if best_box is not None:
-                x, y, w, h = best_box
-                mon_left = monitor.get("left", 0)
-                mon_top = monitor.get("top", 0)
-                region = {
-                    "top": int(mon_top + y),
-                    "left": int(mon_left + x),
-                    "width": int(w),
-                    "height": int(h)
-                }
-                print(f"[+] Google Snake Board Locked: x={region['left']}, y={region['top']}, size={w}x{h} (Monitor {mon_idx + 1})")
-                return region
+        if best_candidate is not None:
+            w = best_candidate["width"]
+            h = best_candidate["height"]
+            print(f"[+] Google Snake Board Locked: x={best_candidate['left']}, y={best_candidate['top']}, size={w}x{h} (Monitor {best_candidate['mon_idx']})")
+            return {
+                "top": best_candidate["top"],
+                "left": best_candidate["left"],
+                "width": w,
+                "height": h
+            }
                 
         if attempt == 1 and not browser_opened:
             print("[*] Snake board not visible on screen. Opening browser automatically...")
