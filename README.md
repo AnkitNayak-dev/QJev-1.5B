@@ -57,11 +57,9 @@ A live computer vision agent demonstrating **QJev-1.5B's sub-30ms System 1 decis
 - **Event-Driven Architecture:** Cruises clear paths at `<0.1ms` pass-through latency and queries QJev in `~28ms` only at turns, intersections, and wall boundaries.
 - **Controls:** Press **`[ESC]`** anytime to exit cleanly.
 
-
-
-https://github.com/user-attachments/assets/a9e7567b-eb9f-456e-9086-9ca7a1a6ac8e
-
-
+<p align="center">
+  <video src="https://github.com/user-attachments/assets/a9e7567b-eb9f-456e-9086-9ca7a1a6ac8e" controls="controls" width="100%"></video>
+</p>
 
 #### How to Run
 
