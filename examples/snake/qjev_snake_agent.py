@@ -54,13 +54,8 @@ def focus_and_click_board(region: Dict[str, int]):
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 
-print("=" * 65)
-print(" [*] Checking QJev-1.5B Model Weights...")
-print(" [*] (Automatically downloads from Hugging Face if not present locally)")
-print("=" * 65)
-
+print("Loading QJev-1.5B...")
 qjev = QJev.from_pretrained("AnkitNayak-dev/QJev-1.5B")
-print("[+] QJev-1.5B Ready in GPU VRAM!")
 
 CHOICES = ["Move UP", "Move DOWN", "Move LEFT", "Move RIGHT"]
 KEY_MAP = {
@@ -76,13 +71,11 @@ OPPOSITES = {
     "Move RIGHT": "Move LEFT"
 }
 
-# Pre-warm CUDA kernels to eliminate cold-start latency
-print("[*] Warming up CUDA kernels for sub-30ms real-time inference...")
+# Warmup inference
 warmup_ctx = "Snake RIGHT at (5,5). Food at (10,5). Action: Move RIGHT."
 for _ in range(3):
     _ = qjev.decide(context=warmup_ctx, choices=CHOICES)
 torch.cuda.synchronize()
-print("[+] CUDA Kernels Warmed Up & Primed for Sub-30ms Decisions!\n")
 
 
 class VideoStream:
@@ -241,7 +234,6 @@ def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, in
     Auto-detects the Google Snake board across all monitors.
     Scale-independent: Works on any resolution, browser zoom, or window size.
     """
-    print("[*] Scanning screen to auto-detect Google Snake board...")
     browser_opened = False
     
     for attempt in range(max_retries):
@@ -249,7 +241,7 @@ def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, in
         if best_candidate is not None:
             w = best_candidate["width"]
             h = best_candidate["height"]
-            print(f"[+] Google Snake Board Locked: x={best_candidate['left']}, y={best_candidate['top']}, size={w}x{h} (Monitor {best_candidate['mon_idx']})")
+            print(f"Board locked: x={best_candidate['left']}, y={best_candidate['top']} ({w}x{h})")
             return {
                 "top": best_candidate["top"],
                 "left": best_candidate["left"],
@@ -258,7 +250,6 @@ def auto_detect_snake_board(sct, max_retries: int = 30) -> Optional[Dict[str, in
             }
                 
         if attempt == 1 and not browser_opened:
-            print("[*] Snake board not visible on screen. Opening browser automatically...")
             webbrowser.open("https://www.google.com/fbx?fbx=snake_arcade")
             browser_opened = True
             time.sleep(2.0)
@@ -440,20 +431,14 @@ def analyze_board_state(img_bgr: np.ndarray, current_dir: str):
 
 
 def main():
-    print("\n" + "=" * 65)
-    print(" QJev-1.5B Pure Vision Snake Agent (Terminal Edition)")
-    print(" Latency: <0.1ms Cruising | ~26-30ms Tactical Turns")
-    print(" Control: Press [ESC] anytime to stop cleanly.")
-    print("=" * 65 + "\n")
-    
     with mss.MSS() as sct:
         region = auto_detect_snake_board(sct)
         if region is None:
-            print("[!] Could not locate Google Snake board. Please open the game and run again.")
+            print("[!] Google Snake board not found. Open the game and run again.")
             return
 
     video = VideoStream(region)
-    print("[+] Agent ready! Outputting decisions only (zero console spam):\n")
+    print("Agent active. Press [ESC] to exit.\n")
     
     try:
         current_dir = "RIGHT"
@@ -473,13 +458,10 @@ def main():
         current_fps = 60.0
         last_inference_ms = 0.05
         
-        waiting_printed = False
-        active_printed = False
-        
         while True:
             # Clean exit on ESC
             if check_exit_key():
-                sys.stdout.write("\n\n[!] Exit requested via ESC. Terminating cleanly...\n")
+                sys.stdout.write("\nStopped via ESC.\n")
                 break
                     
             # 1. Grab latest screen frame (<0.1ms thread-safe read)
@@ -527,12 +509,6 @@ def main():
             is_game_active = (not menu_open) and (head_pos is not None) and (len(food_items) > 0)
             
             if is_game_active:
-                if not active_printed:
-                    print("[+] Active snake detected! QJev autonomous steering ENGAGED.")
-                    print("[*] Steering snake... (logging decisions on turns):\n")
-                    active_printed = True
-                    waiting_printed = False
-                    
                 if not is_decision_needed:
                     # Cruising along clear path: completely silent, 0 GPU calls, 0 keystrokes
                     pass
@@ -564,14 +540,6 @@ def main():
                         sys.stdout.write(f"[Decision] Tile ({hx_val:2d},{hy_val:2d}) -> {action_name:<5} ({confidence:2.0f}%) | Latency: {last_inference_ms:4.1f}ms\n")
                         sys.stdout.flush()
             elif not is_game_active:
-                if not waiting_printed:
-                    if menu_open:
-                        print("[*] Menu / Settings detected. Configure settings, then press Play.")
-                    else:
-                        print("[*] Waiting for snake to start... (Click 'Play' or press an Arrow Key to begin)")
-                    waiting_printed = True
-                    active_printed = False
-                    
                 # Dynamic window resize / movement tracking when waiting or paused
                 now = time.time()
                 if now - last_recheck_time > 1.2:
@@ -585,7 +553,7 @@ def main():
                                 abs(new_candidate["height"] - region["height"]) > 8):
                                 region = new_candidate
                                 video.update_region(region)
-                                sys.stdout.write(f"\n[+] Snake Board Re-locked: x={region['left']}, y={region['top']}, size={region['width']}x{region['height']}\n")
+                                sys.stdout.write(f"Board re-locked: x={region['left']}, y={region['top']} ({region['width']}x{region['height']})\n")
                                 sys.stdout.flush()
                 
             # FPS Calculation
@@ -602,7 +570,7 @@ def main():
         pass
     finally:
         video.stop()
-        sys.stdout.write("\n[*] Cleanly terminated.\n")
+        sys.stdout.write("Cleanly stopped.\n")
 
 
 if __name__ == "__main__":
