@@ -170,7 +170,7 @@ def scan_monitors_for_board(sct) -> Optional[Dict[str, int]]:
         hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
         
         # Step 1: Detect outer green game container
-        outer_mask = cv2.inRange(hsv, np.array([25, 40, 50]), np.array([75, 255, 255]))
+        outer_mask = cv2.inRange(hsv, np.array([25, 40, 45]), np.array([75, 255, 255]))
         outer_closed = cv2.morphologyEx(outer_mask, cv2.MORPH_CLOSE, kernel)
         cnts, _ = cv2.findContours(outer_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         
@@ -205,11 +205,23 @@ def scan_monitors_for_board(sct) -> Optional[Dict[str, int]]:
                             }
                             found_inner = True
                             
-                # Fallback: if settings menu or death modal covers the checkerboard
+                # Fallback: if settings menu or death modal covers the inner checkerboard
                 if not found_inner and area > max_area:
                     o_ar = ow / float(max(oh, 1))
-                    # Outer container with scoreboard has aspect ratio ~0.82 to 0.98
-                    if 0.82 <= o_ar <= 0.98:
+                    # Case A: Outer contour itself is already the 17x15 playing field
+                    if 0.98 <= o_ar <= 1.25:
+                        max_area = area
+                        mon_left = monitor.get("left", 0)
+                        mon_top = monitor.get("top", 0)
+                        best_candidate = {
+                            "top": int(mon_top + oy),
+                            "left": int(mon_left + ox),
+                            "width": int(ow),
+                            "height": int(oh),
+                            "mon_idx": mon_idx + 1
+                        }
+                    # Case B: Outer container includes top scoreboard (aspect ratio ~0.80 to 0.98)
+                    elif 0.80 <= o_ar <= 0.98:
                         top_bar_h = int(oh * 0.21)
                         play_h = oh - top_bar_h
                         play_w = ow
@@ -438,7 +450,6 @@ def main():
             return
 
     video = VideoStream(region)
-    print("Agent active. Press [ESC] to exit.\n")
     
     try:
         current_dir = "RIGHT"
@@ -452,6 +463,9 @@ def main():
         head_still_since = time.time()
         last_start_trigger = 0.0
         last_recheck_time = time.time()
+        
+        menu_printed = False
+        active_printed = False
         
         fps_counter = 0
         fps_timer = time.time()
@@ -509,6 +523,12 @@ def main():
             is_game_active = (not menu_open) and (head_pos is not None) and (len(food_items) > 0)
             
             if is_game_active:
+                if not active_printed:
+                    sys.stdout.write("[+] Game active! QJev steering engaged. (Press [ESC] to exit)\n\n")
+                    sys.stdout.flush()
+                    active_printed = True
+                    menu_printed = False
+                    
                 if not is_decision_needed:
                     # Cruising along clear path: completely silent, 0 GPU calls, 0 keystrokes
                     pass
@@ -540,6 +560,12 @@ def main():
                         sys.stdout.write(f"[Decision] Tile ({hx_val:2d},{hy_val:2d}) -> {action_name:<5} ({confidence:2.0f}%) | Latency: {last_inference_ms:4.1f}ms\n")
                         sys.stdout.flush()
             elif not is_game_active:
+                if menu_open and not menu_printed:
+                    sys.stdout.write("[*] Menu / Settings open. Tweak settings, then click Play.\n")
+                    sys.stdout.flush()
+                    menu_printed = True
+                    active_printed = False
+                    
                 # Dynamic window resize / movement tracking when waiting or paused
                 now = time.time()
                 if now - last_recheck_time > 1.2:
