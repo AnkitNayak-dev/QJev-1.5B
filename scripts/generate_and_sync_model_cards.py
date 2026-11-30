@@ -15,6 +15,7 @@ COMMON_HEADER = """<div align="center">
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#benchmark-results--reproducibility">Benchmarks</a> •
   <a href="#model-family--hierarchy">Model Family</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration</a> •
@@ -44,6 +45,47 @@ Designed for research into efficient decision-making, probabilistic action selec
 - **Dynamic Choice Support:** Accommodates arbitrary choice cardinalities from 2 up to 10 options with dynamic logit masking.
 - **Consistency Regularization:** Aligned via Phase 3 soft-target symmetric cross-format consistency loss to ensure stability across option permutations, boolean probes, and coarsened subsets.
 - **Native Precision:** Transformer backbone weights in `bfloat16`, with the 2-layer MLP head in `float32`.
+"""
+
+COMMON_AGENT_SHOWCASE = """## Real-World Agent Showcases
+
+### Autonomous Snake Reflex Agent (`examples/snake`)
+
+A live computer vision agent demonstrating **QJev-1.5B's sub-30ms System 1 decision head** navigating Google Snake in real time.
+
+- **Zero-Setup Execution:** Automatically downloads model weights from Hugging Face if not present locally, launches Google Snake in your default browser, locks the game board, and starts steering autonomously.
+- **Event-Driven Architecture:** Cruises clear paths at `<0.1ms` pass-through latency and queries QJev in `~28ms` only at turns, intersections, and wall boundaries.
+- **Controls:** Press **`[ESC]`** anytime to exit cleanly.
+
+
+
+https://github.com/user-attachments/assets/a9e7567b-eb9f-456e-9086-9ca7a1a6ac8e
+
+
+
+#### How to Run
+
+```powershell
+# 1. Install dependencies
+pip install -r requirements.txt
+pip install -r examples/snake/requirements.txt
+
+# 2. Run the autonomous agent
+python examples/snake/qjev_snake_agent.py
+```
+
+#### ⚙️ Recommended Game Settings (Click the Gear Icon)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/AnkitNayak-dev/QJev-1.5B/main/examples/snake/settings_guide.png" width="560" alt="Google Snake Recommended Settings">
+</p>
+
+When the game opens, click the **Settings Gear (⚙️)** before starting and select:
+
+1. **Peace Mode (☮ Peace Sign):**
+   - **Why:** Disables lethal wall collisions and self-death. This allows the agent to navigate continuously, loop indefinitely, and demonstrate uninterrupted real-time reflex steering without death screen resets.
+2. **Turtle Speed (🐢 Turtle Icon):**
+   - **Why:** Sets a stable, relaxed game speed. This gives you time to observe each AI tactical decision, confidence score, and GPU latency in the terminal in real time, while eliminating dropped inputs from browser rendering lag.
 """
 
 COMMON_BENCHMARK = """## Benchmark Results & Reproducibility
@@ -287,6 +329,10 @@ metrics:
 
 ---
 
+{COMMON_AGENT_SHOWCASE}
+
+---
+
 {COMMON_BENCHMARK}
 
 ---
@@ -425,6 +471,7 @@ metrics:
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#adapter-loading--end-to-end-example">Adapter Loading</a> •
   <a href="#benchmark-results--reproducibility">Benchmarks</a> •
   <a href="#model-family--hierarchy">Model Family</a> •
@@ -513,6 +560,10 @@ print("PEFT adapter and decision head loaded successfully!")
 
 ---
 
+{COMMON_AGENT_SHOWCASE}
+
+---
+
 {COMMON_BENCHMARK}
 
 ---
@@ -580,6 +631,7 @@ metrics:
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#quantization-specifications--verified-loading">Quantization & Loading</a> •
   <a href="#benchmark-results--reproducibility">Benchmarks</a> •
   <a href="#model-family--hierarchy">Model Family</a> •
@@ -630,6 +682,10 @@ print(f"Action: {{result['best_choice']}} ({{result['confidence']}}%)")
 for choice, prob in result['probabilities'].items():
     print(f"  [{{prob:5.2f}}%]  {{choice}}")
 ```
+
+---
+
+{COMMON_AGENT_SHOWCASE}
 
 ---
 
@@ -700,6 +756,7 @@ metrics:
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration Methodology</a> •
   <a href="#benchmark-results--reproducibility">Benchmarks</a> •
   <a href="#model-family--hierarchy">Model Family</a> •
@@ -724,6 +781,10 @@ By applying weight orthogonalization (Arditi et al., 2024) across transformer la
 ---
 
 {ABLITERATION_DETAILS}
+
+---
+
+{COMMON_AGENT_SHOWCASE}
 
 ---
 
@@ -819,6 +880,7 @@ metrics:
 
 <p align="center">
   <a href="#overview">Overview</a> •
+  <a href="#real-world-agent-showcases">Agent Showcases</a> •
   <a href="#lineage--quantization-specifications">Lineage & Quantization</a> •
   <a href="#abliteration-methodology--empirical-verification">Abliteration Methodology</a> •
   <a href="#benchmark-results--reproducibility">Benchmarks</a> •
@@ -853,6 +915,10 @@ Engineered specifically for low-overhead edge routers, autonomous agent security
 ---
 
 {ABLITERATION_DETAILS}
+
+---
+
+{COMMON_AGENT_SHOWCASE}
 
 ---
 

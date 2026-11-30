@@ -20,6 +20,7 @@
   <a href="#architecture">Architecture</a> •
   <a href="#citation">Citation</a>
 </p>
+
 </div>
 
 
@@ -76,7 +77,7 @@ python examples/snake/qjev_snake_agent.py
 #### ⚙️ Recommended Game Settings (Click the Gear Icon)
 
 <p align="center">
-  <img src="examples/snake/settings_guide.png" width="560" alt="Google Snake Recommended Settings">
+  <img src="https://raw.githubusercontent.com/AnkitNayak-dev/QJev-1.5B/main/examples/snake/settings_guide.png" width="560" alt="Google Snake Recommended Settings">
 </p>
 
 When the game opens, click the **Settings Gear (⚙️)** before starting and select:
